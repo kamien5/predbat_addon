@@ -1,7 +1,7 @@
 # kamien5 hardened fork
 
-This is a hardened fork of springfall2008/predbat_addon (add-on `1.7.1-kamien5.5`):
-Predbat v9.7.10 is vendored and verified against `predbat/MANIFEST.sha256` on every start,
+This is a hardened fork of springfall2008/predbat_addon (add-on `1.7.1-kamien5.6`):
+Predbat v9.10.8 is vendored and verified against `predbat/MANIFEST.sha256` on every start,
 self-update is disabled, the Supervisor token is never logged or passed in argv, permissions
 are minimal (no Supervisor API, no ports, only `addon_config`), and dependencies are pinned
 with hashes. See `DEPLOY-UPGRADE.md`, `SECURITY-REVIEW-v9.7.0.md`, and `tests/README.md`.
