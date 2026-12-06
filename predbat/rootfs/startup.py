@@ -35,7 +35,7 @@ CONFIG_DIR = os.environ.get("PREDBAT_CONFIG_DIR", "/config")
 IMAGE_DIR = os.environ.get("PREDBAT_IMAGE_DIR", "/opt/predbat")
 APPS_YAML_SRC = os.environ.get("PREDBAT_APPS_YAML_SRC", "/apps.yaml")
 APPS_YAML_SHA256 = (
-    "24d30970ac4699c12ae2206e106d7fd7eafac763c714a38fd569393a6fe2e8d8"
+    "432f4aa5899f1bbf1f314b57e2fb1fbd1ebf736cf7910f59c8c5077ea1e0ce1b"
 )
 HA_API_URL = os.environ.get("PREDBAT_HA_API_URL", "http://supervisor/core/api")
 OPTIONS_JSON = os.environ.get("PREDBAT_OPTIONS_JSON", "/data/options.json")
