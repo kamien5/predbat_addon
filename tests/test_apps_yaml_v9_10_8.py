@@ -33,7 +33,7 @@ class AppsYamlV9108TestCase(unittest.TestCase):
         """battery_rate_grid_auto: False — disable learning charge/discharge curves."""
         self.assertRegex(
             self.apps_yaml_text,
-            r"(?m)^\s+battery_rate_grid_auto:\s*False\s*$",
+            r"(?m)^  battery_rate_grid_auto:\s*False",
             msg="battery_rate_grid_auto must be False (disable rate grid learning)",
         )
 
