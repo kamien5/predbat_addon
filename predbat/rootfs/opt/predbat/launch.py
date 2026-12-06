@@ -61,6 +61,29 @@ BLOCKED_METHOD_PATHS = {
     ("POST", "/apps"),
 }
 
+# Allowed chart names for /charts endpoint (issue #6353 XSS mitigation).
+ALLOWED_CHARTS = {
+    "Battery",
+    "Power",
+    "Cost",
+    "Rates",
+    "InDay",
+    "PV",
+    "PV7",
+    "PVCalibration",
+    "PVAccuracy",
+    "Savings",
+    "BatteryDegradation",
+    "MarginalCosts",
+    "Curves",
+    "LoadML",
+    "LoadMLPower",
+}
+
+# Regex patterns for /entity validation (issue #6353).
+ENTITY_ID_PATTERN = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+ENTITY_ATTRIBUTE_PATTERN = re.compile(r"^[A-Za-z0-9_]{0,64}$")
+
 
 def _normalize_path(path: str) -> str:
     path = path or "/"
@@ -77,6 +100,50 @@ def is_blocked_request(method: str, path: str) -> bool:
         if norm == prefix or norm.startswith(prefix + "/"):
             return True
     return ((method or "GET").upper(), norm) in BLOCKED_METHOD_PATHS
+
+
+def validate_charts_query(query_string: str) -> bool:
+    """
+    Validate /charts query string against ALLOWED_CHARTS (issue #6353).
+    Returns False if chart param is missing, outside allowlist, or given more than once.
+    """
+    if not query_string:
+        return False
+    from urllib.parse import parse_qs
+    params = parse_qs(query_string, keep_blank_values=True)
+    chart_values = params.get("chart", [])
+    if len(chart_values) != 1:
+        return False
+    return chart_values[0] in ALLOWED_CHARTS
+
+
+def validate_entity_query(query_string: str) -> bool:
+    """
+    Validate /entity query string (issue #6353).
+    entity_id must match ^[a-z0-9_]+\.[a-z0-9_]+$
+    entity_attribute (optional) must match ^[A-Za-z0-9_]{1,64}$ if present.
+    """
+    if not query_string:
+        return False
+    from urllib.parse import parse_qs
+    params = parse_qs(query_string, keep_blank_values=True)
+    
+    entity_id_values = params.get("entity_id", [])
+    if len(entity_id_values) != 1:
+        return False
+    if not ENTITY_ID_PATTERN.match(entity_id_values[0]):
+        return False
+    
+    entity_attr_values = params.get("entity_attribute", [])
+    if len(entity_attr_values) > 1:
+        return False
+    if entity_attr_values:
+        attr = entity_attr_values[0]
+        # Empty string or outside pattern
+        if not attr or not ENTITY_ATTRIBUTE_PATTERN.match(attr):
+            return False
+    
+    return True
 
 # Vendor modules that open an additional aiohttp listener.
 EXTRA_LISTENER_MODULES = ("web_mcp",)
@@ -218,6 +285,8 @@ def restrict_web_to_ingress() -> None:
     """
     Defensive hardening: restrict UI to ingress, disable raw apps.yaml
     editor/export endpoints (apps.yaml is regenerated on every start).
+    
+    Issue #6353: validate /charts and /entity query params, add security headers.
 
     Replace web.web (aiohttp.web) with a ModuleType shim whose Application
     factory prepends middleware without editing vendor code.
@@ -240,7 +309,27 @@ def restrict_web_to_ingress() -> None:
             )
         if request.remote not in allowed:
             return aiohttp_web.Response(text="Forbidden", status=403)
-        return await handler(request)
+        
+        # Issue #6353: validate query params for /charts and /entity
+        norm_path = _normalize_path(request.path)
+        if norm_path == "/charts":
+            if not validate_charts_query(request.query_string):
+                return aiohttp_web.Response(text="Bad Request", status=400)
+        elif norm_path == "/entity":
+            if not validate_entity_query(request.query_string):
+                return aiohttp_web.Response(text="Bad Request", status=400)
+        
+        response = await handler(request)
+        
+        # Issue #6353: security headers
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Content-Security-Policy"] = (
+            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+        )
+        
+        return response
 
     shim = types.ModuleType("aiohttp.web")
     shim.__dict__.update(aiohttp_web.__dict__)

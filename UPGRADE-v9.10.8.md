@@ -131,20 +131,28 @@ Dla kompletności: upstream zmienił `api.octopus.energy` → `api.oegb-kraken.e
 
 ---
 
-### 9. **Bezpieczeństwo: upstream issue #6353 (XSS w Web UI) NADAL OTWARTY** (stan 2026-12-06)
+### 9. **Bezpieczeństwo: upstream issue #6353 (XSS w Web UI)** (stan 2026-12-06)
 
-**Status**: Issue https://github.com/springfall2008/batpred/issues/6353 (stored XSS przez parametry `/charts`, `/entity`, `/browse`; brak CSP; `/charts` i `/entity` niezabezpieczone loginem) pozostaje **OPEN** w v9.10.8.
+**Status**: Issue https://github.com/springfall2008/batpred/issues/6353 (stored XSS przez parametry `/charts`, `/entity`, `/browse`; brak CSP; `/charts` i `/entity` niezabezpieczone loginem) pozostaje **OPEN** w upstream v9.10.8.
 
-**Nasza mitigacja** (bez zmian vs v9.7.10):
-- Port 5052 **nie jest wystawiony** poza ingress (brak `ports:` w `config.yaml`).
-- Ingress tylko LAN + Tailscale (bez publicznego expose).
-- Web UI działa w originie HA jako zalogowany użytkownik → XSS może odpalić się w kontekście tego usera.
+**Nasza mitigacja w PR #6**:
+1. **Port 5052 nie jest wystawiony** poza ingress (brak `ports:` in `config.yaml`).
+2. **Ingress tylko LAN + Tailscale** (bez publicznego expose).
+3. **Middleware w `launch.py`** (commit 2 w PR #6):
+   - **Query validation dla `/charts`**: `chart=` param musi być z allowlist {Battery, Power, Cost, Rates, InDay, PV, PV7, PVCalibration, PVAccuracy, Savings, BatteryDegradation, MarginalCosts, Curves, LoadML, LoadMLPower}. Każdy inny chart lub brak parametru → HTTP 400.
+   - **Query validation dla `/entity`**: `entity_id` musi match `^[a-z0-9_]+\.[a-z0-9_]+$`, `entity_attribute` (optional) musi match `^[A-Za-z0-9_]{1,64}$`. Invalid → HTTP 400.
+   - **Security headers** (wszystkie responses): `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`.
+4. **Nie łata plików vendor** (vendor pozostaje v9.10.8 upstream bez zmian).
+
+**Post-deploy verification**:
+- Access `/charts?chart=Battery` → 200 (valid chart)
+- Access `/charts?chart=<script>alert(1)</script>` → 400 (invalid chart)
+- Access `/entity?entity_id=sensor.battery_soc` → 200 (valid entity)
+- Access `/entity?entity_id=<script>` → 400 (invalid entity_id)
+- Inspect response headers: `X-Content-Type-Options`, `X-Frame-Options`, `CSP`.
 
 **Zalecenie** (bez zmian):
 - **Nie otwierać linków do UI Predbata z obcych źródeł** (np. z maili, Slack, itp.).
-- Jeśli Security (Zygfryd) uzna, że lekka nakładka (np. nagłówek CSP w `ingress.conf` lub filtr parametrów `chart=` poza vendorem) jest bezpieczna i mała — rozważyć jako **osobny, opcjonalny commit** do decyzji Security.
-
-**Ten PR NIE łata plików vendor.** Łatka (jeśli) w osobnym commicie.
 
 ---
 
