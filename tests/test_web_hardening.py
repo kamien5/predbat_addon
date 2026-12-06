@@ -780,7 +780,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             app = fake_web.web.Application()
             app.router.add_get("/test", dummy_handler)
             
-            runner = await aiohttp_web.AppRunner(app).setup()
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
@@ -793,7 +794,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
                         self.assertIn("object-src 'none'", resp.headers.get("Content-Security-Policy", ""))
             finally:
-                await runner.cleanup()
+                if runner is not None:
+                    await runner.cleanup()
                 if "web" in sys.modules:
                     del sys.modules["web"]
         
@@ -824,7 +826,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             app = fake_web.web.Application()
             app.router.add_get("/charts", charts_handler)
             
-            runner = await aiohttp_web.AppRunner(app).setup()
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
@@ -837,7 +840,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
             finally:
-                await runner.cleanup()
+                if runner is not None:
+                    await runner.cleanup()
                 if "web" in sys.modules:
                     del sys.modules["web"]
         
@@ -868,7 +872,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             app = fake_web.web.Application()
             app.router.add_get("/apps_editor", handler)
             
-            runner = await aiohttp_web.AppRunner(app).setup()
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
@@ -878,7 +883,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                         self.assertEqual(resp.status, 403)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
             finally:
-                await runner.cleanup()
+                if runner is not None:
+                    await runner.cleanup()
                 if "web" in sys.modules:
                     del sys.modules["web"]
         

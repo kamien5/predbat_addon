@@ -26,9 +26,9 @@ Ten PR vendoruje upstream tag **v9.10.8** do hardened fork. Nie mutuje live HA.
 
 ---
 
-## CI (PR #5 head)
+## CI (PR #6 head)
 
-Sign-off is on the **current head of PR #5**, not on historical SHAs `6e88899…` or `2499317…`. Those earlier heads were green; they are superseded by the B1–B6 fix commit. Exact SHA and Actions run URL: the PR description.
+Sign-off is on the **current head of PR #6**. Exact SHA and Actions run URL: the PR description.
 
 | Check | Required result on the signed SHA |
 |-------|-----------------------------------|
@@ -74,7 +74,7 @@ Home Assistant Supervisor **cannot** prove a git SHA before a local `build: true
 
 1. CI `ci.yml` keeps **cache-only** multi-arch builds on every PR (prove Dockerfile).
 2. `config.yaml` sets `image: ghcr.io/kamien5/predbat-addon/{arch}` — Supervisor **pulls**, it does not rebuild from git.
-3. Merge PR #5 to **`main` first**. Supervisor reads `config.yaml` from the default branch.
+3. Merge PR #6 to **`main` first**. Supervisor reads `config.yaml` from the default branch.
 4. `.github/workflows/publish.yml` on `main` pushes **immutable** version tags. `workflow_dispatch` requires `expected_sha` (40-char hex) and asserts `github.sha == expected_sha`. Tag `kamien5-v*` is the other trigger. GHCR login happens **before** the tag probe. The probe is **fail-closed**: only a clean missing-manifest response allows publish; auth/network/401/403/5xx/rate-limit abort.
 5. Each image is labelled `org.opencontainers.image.revision=<merge commit SHA on main>`.
 6. Before W41, verify those labels and digests **from the operator box against GHCR**. Do **not** commit a digest fill-in to `IMAGE-DIGESTS.md` before deploy (that would move HEAD after review). Optional post-deploy documentation only.
@@ -222,7 +222,7 @@ T7:   Verify Mac helper ledger:
 T8:   2–4h observation
 ```
 
-Rollback: restore the **same** full unencrypted backup taken at T2.
+Rollback: restore the **same** full unencrypted backup taken at T3 (P6-BKP).
 
 ---
 
