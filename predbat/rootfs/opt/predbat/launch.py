@@ -81,8 +81,9 @@ ALLOWED_CHARTS = {
 }
 
 # Regex patterns for /entity validation (issue #6353).
-ENTITY_ID_PATTERN = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
-ENTITY_ATTRIBUTE_PATTERN = re.compile(r"^[A-Za-z0-9_]{0,64}$")
+# Use \Z instead of $ to reject trailing newlines (%0a).
+ENTITY_ID_PATTERN = re.compile(r"\A[a-z0-9_]+\.[a-z0-9_]+\Z")
+ENTITY_ATTRIBUTE_PATTERN = re.compile(r"\A[A-Za-z0-9_]{1,64}\Z")
 
 
 def _normalize_path(path: str) -> str:
@@ -105,23 +106,29 @@ def is_blocked_request(method: str, path: str) -> bool:
 def validate_charts_query(query_string: str) -> bool:
     """
     Validate /charts query string against ALLOWED_CHARTS (issue #6353).
-    Returns False if chart param is missing, outside allowlist, or given more than once.
+    Returns True if no chart param (upstream defaults to Battery) or chart in allowlist.
+    Returns False if chart outside allowlist or given more than once.
     """
     if not query_string:
-        return False
+        # B5: /charts with no chart parameter must be allowed (upstream defaults to Battery)
+        return True
     from urllib.parse import parse_qs
     params = parse_qs(query_string, keep_blank_values=True)
     chart_values = params.get("chart", [])
+    if len(chart_values) == 0:
+        # No chart param in query
+        return True
     if len(chart_values) != 1:
+        # Multiple chart params
         return False
     return chart_values[0] in ALLOWED_CHARTS
 
 
 def validate_entity_query(query_string: str) -> bool:
-    """
+    r"""
     Validate /entity query string (issue #6353).
-    entity_id must match ^[a-z0-9_]+\.[a-z0-9_]+$
-    entity_attribute (optional) must match ^[A-Za-z0-9_]{1,64}$ if present.
+    entity_id must match \A[a-z0-9_]+\.[a-z0-9_]+\Z
+    entity_attribute (optional) must match \A[A-Za-z0-9_]{1,64}\Z if present.
     """
     if not query_string:
         return False

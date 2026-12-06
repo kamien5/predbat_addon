@@ -15,7 +15,7 @@ Ten dokument opisuje breaking changes między v9.7.10 a v9.10.8 istotne dla inst
 **Vendor**: 124 pliki (+6 vs v9.7.10: `battery_curve.py`, `battery_rate_grid.py`, `car_cancel.py`, `http_sync.py`, `jwt_hs256.py`, `pv_calibration.py`)
 
 **Zależności**:
-- **Usunięto**: `requests` (zastąpione `aiohttp` w v9.10.2, commit 76a0e0b9), `pyjwt` (MCP używa stdlib od v9.7.11, commit bda5618f)
+- **Transitive only**: `requests` (Predbat nie importuje go bezpośrednio; przychodzi transitively via `pvlib`; v9.10.2 usunął bezpośrednie użycie, zastąpione `aiohttp`, commit 76a0e0b9), `pyjwt` (MCP używa stdlib od v9.7.11, commit bda5618f)
 - **Leniwe ładowanie**: `ruamel.yaml` (v9.10.2, commit 27c2fa47 — ładowane tylko gdy potrzebne, nadal w requirements)
 - **Bez zmian**: `pytz`, `pyyaml`, `aiofiles`, `aiohttp`, `aiomqtt`, `Jinja2`, `numpy`, `prometheus-client`, `protobuf`, `pvlib`
 
@@ -30,13 +30,11 @@ Ten dokument opisuje breaking changes między v9.7.10 a v9.10.8 istotne dla inst
 **Nasza decyzja**: `battery_rate_grid_auto: False` w `apps.yaml`.
 
 **Uzasadnienie**:
-- Chcemy planowanie wyłącznie z **literałów** `battery_rate_max` (5300 W), `inverter_limit_charge` (5100 W), `inverter_limit_discharge` (5300 W) — wartości zmierzone dla baterii BYD HVM 8,2 kWh.
+- Chcemy planowanie wyłącznie z **literałów** `battery_rate_max` (5300 W), `inverter_limit_charge` (5100 W), `inverter_limit_discharge` (5300 W) — wartości zmierzone dla baterii FoxESS Mira-HV25.
 - Nie chcemy dynamicznej korekty krzywych na podstawie historii (np. taperowanie przy wysokim/niskim SoC, wpływ temperatury). Mamy deterministyczne reguły.
 - Upstream issue: uczenie krzywych na instalacjach multi-inverter lub EMS (jedna sensor `battery_power` dla całego site) było wadliwe do v9.8.1 (#6226, #6227) — naprawione w v9.8.1, ale i tak wyłączamy.
 
 **Weryfikacja**: Sensory `binary_sensor.predbat_battery_charge_rate_grid` i `binary_sensor.predbat_battery_discharge_rate_grid` będą `off` (uczenie wyłączone, planowanie z literałów).
-
-**Web UI**: Zakładka **Curves** (Charts → Curves) będzie pokazywać status „learning disabled" i brak danych uczenia.
 
 ---
 

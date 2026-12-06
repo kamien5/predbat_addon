@@ -1,7 +1,7 @@
 # Predbat v9.10.8 Deployment and Upgrade
 
 **Branch**: `cursor/vendor-predbat-v9.10.8-402a`  
-**PR**: TBD (zostanie utworzony po finalnym commicie)
+**PR**: #6
 **Addon**: `1.7.1-kamien5.6`  
 **Engine**: Predbat **v9.10.8** (`3ab0b4419390d1d890530b943a14551ae0c093ea`)  
 **Status**: Ready for parallel Security + QA review of the **same PR head SHA**. Do not merge until both approve. No live HA/Mac mutation from this document.
@@ -108,11 +108,11 @@ Ledger is fail-closed. These hashes are **consumed or invalid** and must not be 
 
 Canonicalisation: `sha256(json.dumps(msg, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8"))`.
 
-**Active grants for PR #6** (hardcoded, not generated at T-1):
+**Active grants for PR #6** (hardcoded, Security-approved):
 
 | Label | Purpose | canon_sha256 | Exact message |
 |-------|---------|--------------|----------------|
-| **P6-BKP** | Backup before update (name: `pre-predbat-9108-2026-12-06`) | *(placeholder; filled at T-1 after Security review)* | `{"data":{"name":"pre-predbat-9108-2026-12-06"},"endpoint":"/backups/new/full","method":"post","timeout":600,"type":"supervisor/api"}` |
+| **P6-BKP** | Backup before update (name: `pre-predbat-9108-2026-12-06`, compressed, timeout 1800) | `78ccfd8ecfd4153ab7779fc1ca19def9b2bccbbc155869140e80b58c6877c3b1` | `{"data":{"compressed":true,"name":"pre-predbat-9108-2026-12-06"},"endpoint":"/backups/new/full","method":"post","timeout":1800,"type":"supervisor/api"}` |
 | **W50** | Store reload (timeout 121) | `b9a5ce157cd04cbe08d0c32f031146464eb93a25805e01608700f393bfa44f57` | `{"endpoint":"/store/reload","method":"post","timeout":121,"type":"supervisor/api"}` |
 | **W51** | Addon update; Supervisor schema `{backup, background}` only (timeout 1801) | `7428df00579bc5f5e2236fd67c8276100dbcb30c8a85f96fe2e4b8b8e7f28eee` | `{"data":{"backup":false},"endpoint":"/addons/fc83ef65_predbat/update","method":"post","timeout":1801,"type":"supervisor/api"}` |
 
@@ -132,8 +132,8 @@ Both reviewers sign the **same** git SHA of this PR head (finalny SHA po wszystk
 - [ ] `launch.py` still stubs download helpers; MCP fail-closed; ingress IP allowlist
 - [ ] `config.yaml`: `image: ghcr.io/kamien5/predbat-addon/{arch}`, `hassio_api: false`, no `build: true`, version `1.7.1-kamien5.6`
 - [ ] `build.yaml` base images still digest-pinned
-- [ ] `publish.yml`: `expected_sha` required on `workflow_dispatch`; `github.sha == expected_sha`; GHCR login **before** tag probe; tag probe fail-closed; permissions only `contents: read` + `packages: write` (no `id-token` / `attestations`)
-- [ ] W40 hash `32e0b905…` and W41 hash `c93f100b…` match helper FAL entries (te same co PR #5, zużyte tam; potrzebne nowe granty dla v9.10.8). W32 / W33 / `20d0c320…` not issued
+- [ ] `publish.yml`: `expected_sha` required on `workflow_dispatch`; `github.sha == expected_sha`; ref == main; GHCR login **before** tag probe; tag probe fail-closed; permissions only `contents: read` + `packages: write` (no `id-token` / `attestations`)
+- [ ] P6-BKP hash `78ccfd8e…`, W50 hash `b9a5ce15…`, W51 hash `7428df00…` match helper FAL entries (new grants for PR #6). W32 / W33 / old W41 / W40-PB5 / W41-PB5 consumed, not issued
 - [ ] GHCR package public; version tag not overwritten
 - [ ] No merge, no live HA, no Mac helper install from this PR alone (merge is a **later** human step after both TAK)
 - [ ] Upstream issue #6353 (XSS in Web UI) NADAL OTWARTY — mitigacja: brak `ports:`, tylko ingress, zalecenie nie otwierać linków z obcych źródeł (patrz `UPGRADE-v9.10.8.md`)
@@ -161,12 +161,10 @@ T−1:  Record the merge commit SHA on main.
       Optional git tag: kamien5-v6 (addon 1.7.1-kamien5.6, engine v9.10.8).
       
       **B3 tree check (mandatory before publish):**
-      git rev-parse <merge_sha>^{tree} must equal 098f034c68330d3c777a95904748378826f5356a
-      If not, STOP — do not publish. Report actual tree hash to Security.
-      
-      Compute P6-BKP canon_sha256 (backup name pre-predbat-9108-2026-12-06)
-      and record it in the granted FAL entry. Payload:
-        {"data":{"name":"pre-predbat-9108-2026-12-06"},"endpoint":"/backups/new/full","method":"post","timeout":600,"type":"supervisor/api"}
+      Tree(merge commit) == tree(SHA approved in review)
+      Compute: git rev-parse <merge_sha>^{tree}
+      Compare to tree hash of the PR head SHA approved in Security + QA review.
+      If mismatch, STOP — do not publish. Report actual tree hash to Security.
       
       Backup stays only in HA /backup (never copied off HA), deleted after
       successful deploy + 24-48h observation. Name removed from
@@ -184,39 +182,42 @@ T1:   From the operator box, inspect GHCR (not HAOS docker inspect):
       and org.opencontainers.image.version == 1.7.1-kamien5.6.
       Record digests locally. Do not commit IMAGE-DIGESTS.md before deploy.
 
-T2:   Pre-deploy ledger check on Mac (read-only grep):
-      falownik_once_used.log must contain 32e0b905 AND c93f100b (PR #5 consumed)
-      AND must NOT contain b9a5ce15 OR 7428df00 (PR #6 fresh).
-      If check fails, STOP — do not proceed.
+T2:   P6-BKP backup grant (name: pre-predbat-9108-2026-12-06; compressed; timeout 1800)
+      78ccfd8ecfd4153ab7779fc1ca19def9b2bccbbc155869140e80b58c6877c3b1
+      Pre-deploy ledger check on Mac (read-only grep):
+        falownik_once_used.log must contain 32e0b905 AND c93f100b (PR #5 consumed)
+        AND must NOT contain 78ccfd8e OR b9a5ce15 OR 7428df00 (PR #6 fresh).
+        If check fails, STOP — do not proceed.
+      
+      After P6-BKP sent:
+        GET /backups, check name=pre-predbat-9108-2026-12-06, protected=false, type=full.
+        Verify backup has slug (not null) and status success.
+        If backup has no slug or is not success, STOP — do not send W50/W51.
 
-T3:   P6-BKP backup grant (name: pre-predbat-9108-2026-12-06; timeout 600)
-      (placeholder hash computed at T-1; recorded in FAL at T-1)
-      Verify backup created: GET /backups, check name matches, protected=false, type=full
-
-T4:   W50 store reload (timeout 121)
+T3:   W50 store reload (timeout 121)
       b9a5ce157cd04cbe08d0c32f031146464eb93a25805e01608700f393bfa44f57
 
-T5:   Pre-check W51 (hard STOP if it fails):
+T4:   Pre-check W51 (hard STOP if it fails):
       GET /store/addons/fc83ef65_predbat
       (or GET /addons/fc83ef65_predbat/info)
       must show version_latest == "1.7.1-kamien5.6"
       AND GHCR image published from the SHA that passed B3 tree-check.
       If not, STOP — do not send W51.
 
-T6:   W51 addon update (backup:false; Supervisor pulls GHCR; timeout 1801)
+T5:   W51 addon update (backup:false; Supervisor pulls GHCR; timeout 1801)
       7428df00579bc5f5e2236fd67c8276100dbcb30c8a85f96fe2e4b8b8e7f28eee
 
-T7:   Post-update via Supervisor API and HA entities only
+T6:   Post-update via Supervisor API and HA entities only
       (no HAOS debug SSH, no docker inspect on the appliance):
       GET /addons/fc83ef65_predbat/info
       GET /addons/fc83ef65_predbat/logs  (must show v9.10.8)
       HA: Core v9.10.8, switch.predbat_auto_update=off, min_soc_on_grid=11%
 
-T8:   Verify Mac helper ledger:
-      W50 (b9a5ce15...) and W51 (7428df00...) appear in falownik_once_used.log
+T7:   Verify Mac helper ledger:
+      P6-BKP (78ccfd8e...), W50 (b9a5ce15...), W51 (7428df00...) in falownik_once_used.log
       Helper returns to baseline (no pending grants).
 
-T9:   2–4h observation
+T8:   2–4h observation
 ```
 
 Rollback: restore the **same** full unencrypted backup taken at T2.

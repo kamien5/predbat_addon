@@ -15,10 +15,10 @@ PUBLISH_YML = os.path.join(REPO_ROOT, ".github", "workflows", "publish.yml")
 DEPLOY_MD = os.path.join(REPO_ROOT, "DEPLOY-UPGRADE.md")
 GUARD_SH = os.path.join(REPO_ROOT, "tools", "ghcr_tag_guard.sh")
 
-# Consumed grants (must not be sent)
+# Consumed grants (must not be sent) - full hashes per Security review
 CONSUMED_GRANTS = {
-    "W32": "cfd9c644b4c0aa77db001c119cab3b0c48a40c279acf321bb8f98b2c3f43c418",
-    "W33": "a411a7ed42da8ade5f7f149d8a6e5fbaa0d53e3ae7f1fa1cbaed73dc7c5d85e1",
+    "W32": "cfd9c6444d014ef59d8fe04ef6d5f2ff6465d8aa00ede59cf09c46337bc2b154",
+    "W33": "a411a7ed3d39ae9782b4231d6ea555af1dc0d2b83f51ad35084884a7969d0a01",
     "W40_PB5": "32e0b905acda79ce0561a3c30334eacf3466aa02b605ab0cd93f4e509b256df4",
     "W41_PB5": "c93f100b55152cf300a2dc4473fecea2a2cad32e38da6c37d3f7be84f79b7074",
 }
@@ -114,6 +114,23 @@ class CanonicalGrantTestCase(unittest.TestCase):
     def test_old_version_payload_is_the_invalid_hash(self) -> None:
         """Invalid W41 with version param (do not issue)."""
         self.assertEqual(canon_sha256(INVALID_W41_MSG), INVALID_W41_SHA)
+    
+    def test_deploy_doc_w50_w51_and_version_latest(self) -> None:
+        """DEPLOY-UPGRADE.md must carry W50/W51 hashes and version_latest check."""
+        with open(DEPLOY_MD, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        # W50/W51 full hashes
+        self.assertIn(W50_SHA, text, "W50 full hash not found")
+        self.assertIn(W51_SHA, text, "W51 full hash not found")
+        self.assertIn("W50", text)
+        self.assertIn("W51", text)
+        # version_latest check for 1.7.1-kamien5.6
+        self.assertIn('version_latest == "1.7.1-kamien5.6"', text)
+        # Tree-check rule (not hardcoded hash)
+        self.assertIn("tree(merge commit) == tree(SHA approved in review)", text.lower())
+        # Consumed grants
+        for label, sha in CONSUMED_GRANTS.items():
+            self.assertIn(sha, text, f"Consumed grant {label} not found")
 
 
 class PublishWorkflowTestCase(unittest.TestCase):

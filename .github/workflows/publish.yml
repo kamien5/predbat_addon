@@ -48,6 +48,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          
+      - name: Assert ref == main
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ] && ! [[ "${{ github.ref }}" =~ ^refs/tags/kamien5-v ]]; then
+            echo "Error: publish workflow must run on main branch or kamien5-v* tag, got ${{ github.ref }}"
+            exit 1
+          fi
 
       - name: Assert workflow_dispatch SHA
         if: github.event_name == 'workflow_dispatch'
@@ -60,6 +67,22 @@ jobs:
           fi
           if [[ "$GITHUB_SHA" != "$EXPECTED_SHA" ]]; then
             echo "::error::github.sha ${GITHUB_SHA} != expected_sha ${EXPECTED_SHA}"
+            exit 1
+          fi
+      
+      - name: Assert tag push on main
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          # Verify tag points to current commit
+          TAG="${GITHUB_REF#refs/tags/}"
+          if ! git rev-parse --verify "$TAG^{commit}" &>/dev/null; then
+            echo "::error::Tag $TAG does not exist"
+            exit 1
+          fi
+          # Verify tag is reachable from main
+          git fetch origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
+            echo "::error::Tag $TAG (${GITHUB_SHA}) is not on main branch"
             exit 1
           fi
 

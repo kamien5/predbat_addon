@@ -19,10 +19,10 @@ org.opencontainers.image.version  = 1.7.1-kamien5.6
 
 Do **not** add a follow-up commit that fills the table below before deploy.
 That would move HEAD after Security + QA review. Digests are verified **in
-flight** from GHCR on the operator box before W41. Filling this file is
+flight** from GHCR on the operator box before W51. Filling this file is
 optional **post-deploy documentation**, not a deploy gate.
 
-## Verify from the operator box (before W41)
+## Verify from the operator box (before W51)
 
 Replace `MERGE_SHA` with the merge commit on `main`:
 
