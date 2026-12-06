@@ -109,7 +109,7 @@ class ConfigYamlTestCase(unittest.TestCase):
         self.assertIsNotNone(match)
         version = match.group(1)
         self.assertRegex(version, r"^1\.7\.1-kamien5\.\d+$")
-        self.assertEqual(version, "1.7.1-kamien5.5")
+        self.assertEqual(version, "1.7.1-kamien5.6")
 
     def test_no_local_supervisor_build_flag(self) -> None:
         self.assertNotRegex(self.config_text, r"(?m)^build:\s*true\s*$")
