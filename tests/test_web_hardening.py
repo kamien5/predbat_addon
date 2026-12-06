@@ -332,7 +332,7 @@ class WebHardeningTestCase(unittest.TestCase):
 
         async def status(method, path, remote="172.30.32.2"):
             resp = await middleware(
-                types.SimpleNamespace(remote=remote, path=path, method=method),
+                types.SimpleNamespace(remote=remote, path=path, method=method, query_string=""),
                 ok_handler,
             )
             return resp.status
@@ -756,27 +756,36 @@ class Issue6353ValidationTestCase(unittest.TestCase):
     def test_security_headers_on_success_response(self) -> None:
         """Security headers present on 200 responses (exercise real middleware)."""
         async def test_headers():
-            import aiohttp.web as web
+            # Import vendor web module to satisfy restrict_web_to_ingress
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp.web as aiohttp_web
+            
+            # Create fake web module for launch.py
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
             
             async def dummy_handler(request):
-                return web.Response(text="OK", status=200)
+                return aiohttp_web.Response(text="OK", status=200)
             
-            # Create app with real middleware
-            self._launch.restrict_web_to_ingress()
-            app = self._launch.web.web.Application()
+            # Reload launch module with web in sys.modules
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
             app.router.add_get("/test", dummy_handler)
             
-            # Simulate request from allowed remote
-            from aiohttp.test_utils import AioHTTPTestCase, unittest_run_loop
-            from aiohttp import web as aiohttp_web_orig
-            
-            client = await aiohttp_web_orig.AppRunner(app).setup()
+            runner = await aiohttp_web.AppRunner(app).setup()
             try:
-                site = aiohttp_web_orig.TCPSite(client, "127.0.0.1", 0)
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                # Make request
-                async with aiohttp_web_orig.ClientSession() as session:
+                async with aiohttp_web.ClientSession() as session:
                     async with session.get(f"http://127.0.0.1:{site._port}/test") as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
@@ -784,33 +793,43 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
                         self.assertIn("object-src 'none'", resp.headers.get("Content-Security-Policy", ""))
             finally:
-                await client.cleanup()
+                await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
         
         asyncio.run(test_headers())
     
     @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
     def test_security_headers_on_400_response(self) -> None:
         """Security headers present on 400 responses (invalid query)."""
-        # Exercise real middleware with invalid /charts query
         async def test_headers_400():
-            import aiohttp.web as web
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp.web as aiohttp_web
+            
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
             
             async def charts_handler(request):
-                # Will be intercepted by middleware before reaching here
-                return web.Response(text="Charts", status=200)
+                return aiohttp_web.Response(text="Charts", status=200)
             
-            self._launch.restrict_web_to_ingress()
-            app = self._launch.web.web.Application()
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
             app.router.add_get("/charts", charts_handler)
             
-            from aiohttp import web as aiohttp_web_orig
-            
-            runner = await aiohttp_web_orig.AppRunner(app).setup()
+            runner = await aiohttp_web.AppRunner(app).setup()
             try:
-                site = aiohttp_web_orig.TCPSite(runner, "127.0.0.1", 0)
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                async with aiohttp_web_orig.ClientSession() as session:
+                async with aiohttp_web.ClientSession() as session:
                     async with session.get(
                         f"http://127.0.0.1:{site._port}/charts?chart=<script>alert(1)</script>"
                     ) as resp:
@@ -819,6 +838,8 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
             finally:
                 await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
         
         asyncio.run(test_headers_400())
     
@@ -826,28 +847,40 @@ class Issue6353ValidationTestCase(unittest.TestCase):
     def test_security_headers_on_403_response(self) -> None:
         """Security headers present on 403 responses (blocked path)."""
         async def test_headers_403():
-            import aiohttp.web as web
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp.web as aiohttp_web
+            
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
             
             async def handler(request):
-                return web.Response(text="OK", status=200)
+                return aiohttp_web.Response(text="OK", status=200)
             
-            self._launch.restrict_web_to_ingress()
-            app = self._launch.web.web.Application()
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
             app.router.add_get("/apps_editor", handler)
             
-            from aiohttp import web as aiohttp_web_orig
-            
-            runner = await aiohttp_web_orig.AppRunner(app).setup()
+            runner = await aiohttp_web.AppRunner(app).setup()
             try:
-                site = aiohttp_web_orig.TCPSite(runner, "127.0.0.1", 0)
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                async with aiohttp_web_orig.ClientSession() as session:
+                async with aiohttp_web.ClientSession() as session:
                     async with session.get(f"http://127.0.0.1:{site._port}/apps_editor") as resp:
                         self.assertEqual(resp.status, 403)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
             finally:
                 await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
         
         asyncio.run(test_headers_403())
 

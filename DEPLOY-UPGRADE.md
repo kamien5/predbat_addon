@@ -102,8 +102,8 @@ Ledger is fail-closed. These hashes are **consumed or invalid** and must not be 
 
 | Label | Status | canon_sha256 | Why invalid |
 |-------|--------|--------------|-------------|
-| **W32** | consumed | `cfd9c644…` | `/store/reload` without `timeout` |
-| **W33** | consumed | `a411a7ed…` | addon update without `data` |
+| **W32** | consumed | `cfd9c6444d014ef59d8fe04ef6d5f2ff6465d8aa00ede59cf09c46337bc2b154` | `/store/reload` without `timeout` |
+| **W33** | consumed | `a411a7ed3d39ae9782b4231d6ea555af1dc0d2b83f51ad35084884a7969d0a01` | addon update without `data` |
 | old **W41** | invalid / do not issue | `20d0c320501867a3c844be5e3cbd567fa1b9f743e84840e50d4b103726978412` | payload `{"data":{"version":"1.7.1-kamien5.5"},...}` — Supervisor `SCHEMA_UPDATE` accepts only `backup` and `background`; HTTP 400 would burn a one-shot grant |
 
 Canonicalisation: `sha256(json.dumps(msg, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8"))`.
