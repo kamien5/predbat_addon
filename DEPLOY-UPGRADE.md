@@ -42,7 +42,7 @@ Sign-off is on the **current head of PR #5**, not on historical SHAs `6e88899…
 
 ## Why v9.10.8
 
-Upstream `springfall2008/batpred` latest stable release (stan 2026-12-06): **v9.10.8** (2026-12-04), commit `3ab0b4419390d1d890530b943a14551ae0c093ea`.
+Upstream `springfall2008/batpred` release (stan 2026-12-06): **v9.10.8** (2026-12-04), commit `3ab0b4419390d1d890530b943a14551ae0c093ea`.
 
 v9.7.10 → v9.10.8: 186 commitów (v9.7.11, v9.8.0–v9.8.1, v9.9.0, v9.10.0–v9.10.8). Kluczowe zmiany:
 - **Zależności**: usunięto `requests` (aiohttp), `pyjwt` (stdlib), leniwe ładowanie `ruamel.yaml`
@@ -153,22 +153,21 @@ Both reviewers sign the **same** git SHA of this PR head (finalny SHA po wszystk
 Supervisor reads `config.yaml` from default branch **`main`**. Do not publish GHCR or send W40/W41 from the PR branch.
 
 ```
-T−2:  Piotr or Marcin merge PR #5 into main
+T−2:  Piotr or Marcin merge PR #6 into main
       (only after Security TAK and QA TAK on the same PR head SHA).
 T−1:  Record the merge commit SHA on main.
-      Optional git tag: kamien5-v5 (addon 1.7.1-kamien5.5, engine v9.7.10).
-      Do not use the leftover name kamien5-v4.
+      Optional git tag: kamien5-v6 (addon 1.7.1-kamien5.6, engine v9.10.8).
 
 T0:   On main, run .github/workflows/publish.yml
       — workflow_dispatch with expected_sha=<merge commit SHA>
         (github.sha must equal that SHA), or
-      — push tag kamien5-v5 pointing at that merge commit.
+      — push tag kamien5-v6 pointing at that merge commit.
 
 T1:   From the operator box, inspect GHCR (not HAOS docker inspect):
-        ghcr.io/kamien5/predbat-addon/amd64:1.7.1-kamien5.5
-        ghcr.io/kamien5/predbat-addon/aarch64:1.7.1-kamien5.5
+        ghcr.io/kamien5/predbat-addon/amd64:1.7.1-kamien5.6
+        ghcr.io/kamien5/predbat-addon/aarch64:1.7.1-kamien5.6
       Require org.opencontainers.image.revision == <merge SHA>
-      and org.opencontainers.image.version == 1.7.1-kamien5.5.
+      and org.opencontainers.image.version == 1.7.1-kamien5.6.
       Record digests locally. Do not commit IMAGE-DIGESTS.md before deploy.
 
 T2:   Full unencrypted backup; verify info (protected=false, type=full, size>0)
@@ -179,7 +178,7 @@ T3:   W40 store reload
 T4:   Pre-check W41 (hard STOP if it fails):
       GET /store/addons/fc83ef65_predbat
       (or GET /addons/fc83ef65_predbat/info)
-      must show version_latest == "1.7.1-kamien5.5".
+      must show version_latest == "1.7.1-kamien5.6".
       If not, STOP — do not send W41.
 
 T5:   W41 addon update (backup:false; Supervisor pulls GHCR; timeout 1800)
@@ -188,8 +187,8 @@ T5:   W41 addon update (backup:false; Supervisor pulls GHCR; timeout 1800)
 T6:   Post-update via Supervisor API and HA entities only
       (no HAOS debug SSH, no docker inspect on the appliance):
       GET /addons/fc83ef65_predbat/info
-      GET /addons/fc83ef65_predbat/logs  (must show v9.7.10)
-      HA: Core v9.7.10, switch.predbat_auto_update=off, min_soc_on_grid=11%
+      GET /addons/fc83ef65_predbat/logs  (must show v9.10.8)
+      HA: Core v9.10.8, switch.predbat_auto_update=off, min_soc_on_grid=11%
 
 T7:   2–4h observation
 ```
@@ -202,16 +201,16 @@ Rollback: restore the **same** full unencrypted backup taken at T2.
 
 - 5 kW cap removal (external HA package)
 - 14 kW / 23 A guardian (external HA)
-- Merging PR #5 **now** (allowed only after both TAK, as T−2 above)
+- Merging PR #6 **now** (allowed only after both TAK, as T−2 above)
 - Live HA or Mac helper changes from this agent
 
 ---
 
 ## References
 
-- Upstream: [batpred v9.7.10](https://github.com/springfall2008/batpred/releases/tag/v9.7.10)
-- Previous live: `kamien5-v3` (addon `1.7.1-kamien5.3`, engine v9.6.5)
-- After merge to `main`: record **merge commit SHA**; optional tag `kamien5-v5` for addon `1.7.1-kamien5.5`
+- Upstream: [batpred v9.10.8](https://github.com/springfall2008/batpred/releases/tag/v9.10.8)
+- Previous: `kamien5-v5` (addon `1.7.1-kamien5.5`, engine v9.7.10)
+- After merge to `main`: record **merge commit SHA**; optional tag `kamien5-v6` for addon `1.7.1-kamien5.6`
 - GHCR decision: Piotr 2026-11-13 17:00 CET, `t429s1509`
 
 **Document status**: ACTIVE — single source of truth for this upgrade.  

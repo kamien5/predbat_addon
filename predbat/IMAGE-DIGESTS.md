@@ -1,20 +1,20 @@
-# GHCR image digests — 1.7.1-kamien5.5
+# GHCR image digests — 1.7.1-kamien5.6
 
 Supervisor does **not** accept a single `@sha256:` pin in `config.yaml` for
 both `amd64` and `aarch64`. It substitutes `{arch}` and tags with `version`:
 
 ```
-ghcr.io/kamien5/predbat-addon/{arch}:1.7.1-kamien5.5
+ghcr.io/kamien5/predbat-addon/{arch}:1.7.1-kamien5.6
 ```
 
 ## Provenance (do not mutate this file before deploy)
 
-After PR #5 is merged to `main`, `.github/workflows/publish.yml` builds from
+After PR #6 is merged to `main`, `.github/workflows/publish.yml` builds from
 **that merge commit**. Each image is labelled:
 
 ```
 org.opencontainers.image.revision = <merge commit SHA on main>
-org.opencontainers.image.version  = 1.7.1-kamien5.5
+org.opencontainers.image.version  = 1.7.1-kamien5.6
 ```
 
 Do **not** add a follow-up commit that fills the table below before deploy.
@@ -28,12 +28,12 @@ Replace `MERGE_SHA` with the merge commit on `main`:
 
 ```
 for arch in amd64 aarch64; do
-  img="ghcr.io/kamien5/predbat-addon/${arch}:1.7.1-kamien5.5"
+  img="ghcr.io/kamien5/predbat-addon/${arch}:1.7.1-kamien5.6"
   docker buildx imagetools inspect "$img"
   # Confirm:
   #   Digest: sha256:...
   #   org.opencontainers.image.revision == MERGE_SHA
-  #   org.opencontainers.image.version  == 1.7.1-kamien5.5
+  #   org.opencontainers.image.version  == 1.7.1-kamien5.6
 done
 ```
 
@@ -49,8 +49,8 @@ clean missing-manifest response.
 
 | Arch | Image | Digest | Git SHA (merge on `main`) |
 |------|-------|--------|---------------------------|
-| amd64 | `ghcr.io/kamien5/predbat-addon/amd64:1.7.1-kamien5.5` | *optional post-deploy record; not a deploy gate* | merge SHA on `main` |
-| aarch64 | `ghcr.io/kamien5/predbat-addon/aarch64:1.7.1-kamien5.5` | *optional post-deploy record; not a deploy gate* | merge SHA on `main` |
+| amd64 | `ghcr.io/kamien5/predbat-addon/amd64:1.7.1-kamien5.6` | *(placeholder; only exists after publish)* | *(merge SHA on `main`)* |
+| aarch64 | `ghcr.io/kamien5/predbat-addon/aarch64:1.7.1-kamien5.6` | *(placeholder; only exists after publish)* | *(merge SHA on `main`)* |
 
 The GHCR package must be **public** so Supervisor can pull without registry
 credentials (`hassio_api: false`, no extra docker login on HA).

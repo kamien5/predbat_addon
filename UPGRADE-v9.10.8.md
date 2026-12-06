@@ -34,13 +34,7 @@ Ten dokument opisuje breaking changes między v9.7.10 a v9.10.8 istotne dla inst
 - Nie chcemy dynamicznej korekty krzywych na podstawie historii (np. taperowanie przy wysokim/niskim SoC, wpływ temperatury). Mamy deterministyczne reguły.
 - Upstream issue: uczenie krzywych na instalacjach multi-inverter lub EMS (jedna sensor `battery_power` dla całego site) było wadliwe do v9.8.1 (#6226, #6227) — naprawione w v9.8.1, ale i tak wyłączamy.
 
-**Logi**: Na starcie Predbat zaloguje:
-```
-battery_charge_rate_grid: using manual curves (battery_rate_grid_auto False)
-battery_discharge_rate_grid: using manual curves (battery_rate_grid_auto False)
-```
-
-**Sensory**: `binary_sensor.predbat_battery_charge_rate_grid` i `binary_sensor.predbat_battery_discharge_rate_grid` będą `off` (uczenie wyłączone).
+**Weryfikacja**: Sensory `binary_sensor.predbat_battery_charge_rate_grid` i `binary_sensor.predbat_battery_discharge_rate_grid` będą `off` (uczenie wyłączone, planowanie z literałów).
 
 **Web UI**: Zakładka **Curves** (Charts → Curves) będzie pokazywać status „learning disabled" i brak danych uczenia.
 
@@ -189,7 +183,7 @@ v9.10.1 dodał (#6332): w automatic mode (`rate_high_threshold: 0`) planner ofer
 - **Cap 5 kW ładowania z sieci**: **NIE IMPLEMENTUJEMY**. Piotr usunął cap 5 kW w decyzji 2026-11-07 (commit `t429s1509` lub podobny, zweryfikować w historii repo). Pozostają marginesy **14 kW całego domu / 23 A na fazę** (strażnik HA przepisuje `input_number.predbat_charge_rate_request` do faktycznych limitów przyłącza/sprzętu).
 
 **Uzasadnienie**:
-- Min SoC 11% (nie 10%): historyczna wartość z konfiguracji live HA, sprawdzona przez Piotra. Falownik akceptuje range 10–100%, ale konserwatywnie zostawiamy 11%.
+- Min SoC 11% (nie 10%): historyczna wartość z konfiguracji live HA, sprawdzona przez Piotra. FoxESS Mira-HV25 akceptuje range 10–100%, ale konserwatywnie zostawiamy 11%.
 - Cap 5 kW: Piotr usunął ten limit 2026-11-07. Fizyczne limity przyłącza/sprzętu (14 kW / 23 A) są w strażniku HA. Predbat **planuje** bez ograniczenia 5 kW, strażnik **wykonuje** z limitem 14 kW.
 
 **Opisujemy to wprost w PR** jako świadome odstępstwo od treści zlecenia.
@@ -203,7 +197,7 @@ Po wykonaniu procedury z `DEPLOY-UPGRADE.md`:
 1. **Addon version**: `ha supervisor api -X GET -d '{"endpoint": "/addons/fc83ef65_predbat/info"}' | jq '.data.version'` → `"1.7.1-kamien5.6"`
 2. **Predbat Core**: sensor `sensor.predbat_version` → `v9.10.8`
 3. **auto_update off**: `update.predbat_version` attributes → `auto_update: false`, `switch.predbat_auto_update` → `off`
-4. **battery_rate_grid_auto**: logi startup → `battery_charge_rate_grid: using manual curves (battery_rate_grid_auto False)`, sensory `binary_sensor.predbat_battery_charge_rate_grid` i `_discharge_rate_grid` → `off`
+4. **battery_rate_grid_auto**: sensory `binary_sensor.predbat_battery_charge_rate_grid` i `binary_sensor.predbat_battery_discharge_rate_grid` → `off`
 5. **LoadML retrain**: logi → `LoadML: retrained model (version 11)`, sensor `sensor.predbat_load_forecast_method` → `ML`
 6. **PV calibration**: Web UI → Charts → PVCalibration → status table pokazuje evidencję (28 days history scan)
 7. **discharge usługi**: sprawdzić plan Predbata w oknie eksportu → falownik w `Self Use` (nie wymuszona sprzedaż z baterii)

@@ -58,12 +58,12 @@ class ConfigYamlTestCase(unittest.TestCase):
     def test_no_predbat_env_options(self) -> None:
         self.assertNotIn("PREDBAT_", self.config_text)
         self.assertNotIn("SKIP_LAUNCH", self.config_text)
+        self.assertNotIn("TEST_MODE", self.config_text)
 
     def test_addon_version_string(self) -> None:
         """Check config.yaml version matches 1.7.1-kamien5.6 (v9.10.8)."""
         self.assertIn("version: 1.7.1-kamien5.6", self.config_text)
         self.assertIn("Predbat v9.10.8 pinned", self.config_text)
-        self.assertNotIn("TEST_MODE", self.config_text)
 
     def test_notify_device_option_and_schema(self) -> None:
         self.assertRegex(
