@@ -1,8 +1,8 @@
 source: https://github.com/springfall2008/batpred
-tag: v9.7.10
-commit: 54a8cbb2b8bf66fd1005053cd89d6c80725c2801
-file_count: 118
+tag: v9.10.8
+commit: 3ab0b4419390d1d890530b943a14551ae0c093ea
+file_count: 124
 excluded_subdirectories: tests/ config/
 produced_by: tools/vendor_predbat.sh <clone>
-archive_command: git -C <clone> archive --format=tar 54a8cbb2b8bf66fd1005053cd89d6c80725c2801 apps/predbat | tar -x -C <tmp>
+archive_command: git -C <clone> archive --format=tar 3ab0b4419390d1d890530b943a14551ae0c093ea apps/predbat | tar -x -C <tmp>
 verify: cd predbat/vendor && sha256sum -c ../MANIFEST.sha256

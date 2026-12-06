@@ -1,4 +1,4 @@
-# apps.yaml dla Predbat v9.7.10 (tag commit 54a8cbb2b8bf66fd1005053cd89d6c80725c2801), na bazie templates/fox.yaml.
+# apps.yaml dla Predbat v9.10.8 (tag commit 3ab0b4419390d1d890530b943a14551ae0c093ea), na bazie templates/fox.yaml.
 # Instalacja docelowa: falownik FoxESS przez foxess_modbus 1.15.0 (RS485), encje BEZ prefiksu "foxess_".
 # Zmiany względem szablonu oznaczone [ZMIANA]. Eksport z baterii zablokowany (usługi -> Self Use).
 pred_bat:
@@ -63,6 +63,7 @@ pred_bat:
   battery_rate_max: [5300]                     # [ZMIANA -prio5] ok. 26 A x napięcie nominalne baterii; korekta po pomiarze Force Charge
   inverter_limit_charge: [5100]                # [ZMIANA -prio5] foxess_modbus: Predbat nie czyta limitu z falownika; ładowanie = min(to, battery_rate_max)
   inverter_limit_discharge: [5300]             # [ZMIANA -prio5] rozładowanie = min(to, battery_rate_max)
+  battery_rate_grid_auto: False                # [ZMIANA v9.10.8] wyłącz uczenie krzywych ładowania/rozładowania; planowanie z literałów battery_rate_max/inverter_limit_*
   inverter_clock_skew_start: 0
   inverter_clock_skew_end: 0
   inverter_clock_skew_discharge_start: 0

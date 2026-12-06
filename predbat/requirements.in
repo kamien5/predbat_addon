@@ -1,14 +1,14 @@
-# Top-level runtime dependencies (same set as upstream predbat_addon 587e1a7a), pinned.
+# Top-level runtime dependencies dla Predbat v9.10.8, pinned.
 # requirements.txt is generated from this file, see the header there.
+# ZMIANY v9.10.8: usunięto requests (zastąpione aiohttp w v9.10.2), pyjwt (MCP używa stdlib od v9.7.11).
+# ruamel.yaml ładowane leniwie od v9.10.2, ale nadal potrzebne.
 pytz==2026.5
-requests==2.34.2
 pyyaml==6.0.3
 aiofiles==25.1.0
 aiohttp==3.14.5
 aiomqtt==2.5.1
 Jinja2==3.1.6
 ruamel.yaml==0.18.17
-pyjwt==2.15.1
 numpy==2.3.5
 prometheus-client==0.26.0
 protobuf==7.36.2
