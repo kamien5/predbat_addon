@@ -786,9 +786,10 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
+                port = runner.addresses[0][1]
                 
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(f"http://127.0.0.1:{site._port}/test") as resp:
+                    async with session.get(f"http://127.0.0.1:{port}/test") as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                         self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
@@ -833,10 +834,11 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
+                port = runner.addresses[0][1]
                 
                 async with aiohttp.ClientSession() as session:
                     async with session.get(
-                        f"http://127.0.0.1:{site._port}/charts?chart=<script>alert(1)</script>"
+                        f"http://127.0.0.1:{port}/charts?chart=<script>alert(1)</script>"
                     ) as resp:
                         self.assertEqual(resp.status, 400)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
@@ -880,9 +882,10 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             try:
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
+                port = runner.addresses[0][1]
                 
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(f"http://127.0.0.1:{site._port}/apps_editor") as resp:
+                    async with session.get(f"http://127.0.0.1:{port}/apps_editor") as resp:
                         self.assertEqual(resp.status, 403)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
             finally:

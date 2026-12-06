@@ -288,6 +288,18 @@ def mask_sensitive_response_fields() -> None:
     web.WebInterface.html_component_config = html_component_config
 
 
+def _apply_security_headers(response):
+    """Apply the #6353 security headers and return the same response."""
+    # Issue #6353: security headers
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Content-Security-Policy"] = (
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    )
+    return response
+
+
 def restrict_web_to_ingress() -> None:
     """
     Defensive hardening: restrict UI to ingress, disable raw apps.yaml
@@ -311,32 +323,31 @@ def restrict_web_to_ingress() -> None:
     @aiohttp_web.middleware
     async def ingress_only(request, handler):
         if is_blocked_request(getattr(request, "method", "GET"), request.path):
-            return aiohttp_web.Response(
-                text="Disabled in kamien5 fork", status=403
+            return _apply_security_headers(
+                aiohttp_web.Response(
+                    text="Disabled in kamien5 fork", status=403
+                )
             )
         if request.remote not in allowed:
-            return aiohttp_web.Response(text="Forbidden", status=403)
+            return _apply_security_headers(
+                aiohttp_web.Response(text="Forbidden", status=403)
+            )
         
         # Issue #6353: validate query params for /charts and /entity
         norm_path = _normalize_path(request.path)
         if norm_path == "/charts":
             if not validate_charts_query(request.query_string):
-                return aiohttp_web.Response(text="Bad Request", status=400)
+                return _apply_security_headers(
+                    aiohttp_web.Response(text="Bad Request", status=400)
+                )
         elif norm_path == "/entity":
             if not validate_entity_query(request.query_string):
-                return aiohttp_web.Response(text="Bad Request", status=400)
+                return _apply_security_headers(
+                    aiohttp_web.Response(text="Bad Request", status=400)
+                )
         
         response = await handler(request)
-        
-        # Issue #6353: security headers
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["X-Frame-Options"] = "SAMEORIGIN"
-        response.headers["Content-Security-Policy"] = (
-            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
-        )
-        
-        return response
+        return _apply_security_headers(response)
 
     shim = types.ModuleType("aiohttp.web")
     shim.__dict__.update(aiohttp_web.__dict__)
