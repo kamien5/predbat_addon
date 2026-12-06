@@ -74,7 +74,7 @@ class CanonicalGrantTestCase(unittest.TestCase):
         self.assertIn(W41_SHA, text)
         self.assertIn(INVALID_W41_SHA, text)
         self.assertIn('"backup":false', text.replace(" ", ""))
-        self.assertIn("version_latest == \"1.7.1-kamien5.5\"", text)
+        self.assertIn("version_latest == \"1.7.1-kamien5.6\"", text)
         self.assertIn("STOP", text)
         self.assertNotIn(
             '{"data":{"version":"1.7.1-kamien5.5"},"endpoint":"/addons/fc83ef65_predbat/update"',
