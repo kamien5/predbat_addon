@@ -37,9 +37,9 @@ LAUNCH_SRC = os.path.join(
     REPO_ROOT, "predbat", "rootfs", "opt", "predbat", "launch.py"
 )
 
-EXPECTED_FILE_COUNT = 118
+EXPECTED_FILE_COUNT = 124
 APPS_YAML_SHA256 = (
-    "24d30970ac4699c12ae2206e106d7fd7eafac763c714a38fd569393a6fe2e8d8"
+    "432f4aa5899f1bbf1f314b57e2fb1fbd1ebf736cf7910f59c8c5077ea1e0ce1b"
 )
 HA_TEST_LAT = 0.123456
 HA_TEST_LON = 0.654321
@@ -264,9 +264,9 @@ class StartupTestCase(unittest.TestCase):
         vendor_txt = os.path.join(REPO_ROOT, "predbat", "VENDOR.txt")
         with open(vendor_txt, "r", encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("tag: v9.7.10", text)
-        self.assertIn("commit: 54a8cbb2b8bf66fd1005053cd89d6c80725c2801", text)
-        self.assertIn("file_count: 118", text)
+        self.assertIn("tag: v9.10.8", text)
+        self.assertIn("commit: 3ab0b4419390d1d890530b943a14551ae0c093ea", text)
+        self.assertIn("file_count: 124", text)
         with open(APPS_YAML_SRC, "r", encoding="utf-8") as handle:
             apps = handle.read()
         self.assertNotRegex(apps, r"(?m)^\s*mcp_enable:\s*(true|True|yes|on|1)\s*$")

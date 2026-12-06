@@ -28,7 +28,7 @@ CONFIG_DIR = os.environ.get("PREDBAT_CONFIG_DIR", "/config")
 
 DISABLED_MESSAGE = (
     "Predbat self-update is disabled in the kamien5 fork "
-    "(pinned v9.7.10); ignoring request"
+    "(pinned v9.10.8); ignoring request"
 )
 
 # HA ingress proxy (Supervisor) plus local loopback for health checks.
@@ -61,6 +61,32 @@ BLOCKED_METHOD_PATHS = {
     ("POST", "/apps"),
 }
 
+# Allowed chart names for /charts endpoint (issue #6353 XSS mitigation).
+ALLOWED_CHARTS = {
+    "Battery",
+    "Power",
+    "Cost",
+    "Rates",
+    "InDay",
+    "PV",
+    "PV7",
+    "PVCalibration",
+    "PVAccuracy",
+    "Savings",
+    "BatteryDegradation",
+    "MarginalCosts",
+    "Curves",
+    "LoadML",
+    "LoadMLPower",
+}
+
+# Regex patterns for /entity validation (issue #6353).
+# Use \Z instead of $ to reject trailing newlines (%0a).
+ENTITY_ID_PATTERN = re.compile(r"\A[a-z0-9_]+\.[a-z0-9_]+\Z")
+ENTITY_ATTRIBUTE_PATTERN = re.compile(r"\A[A-Za-z0-9_,]{0,128}\Z")
+# One element of a comma-separated entity_attribute value (empty element = state).
+ENTITY_ATTRIBUTE_ELEMENT_PATTERN = re.compile(r"\A[A-Za-z0-9_]{0,128}\Z")
+
 
 def _normalize_path(path: str) -> str:
     path = path or "/"
@@ -77,6 +103,73 @@ def is_blocked_request(method: str, path: str) -> bool:
         if norm == prefix or norm.startswith(prefix + "/"):
             return True
     return ((method or "GET").upper(), norm) in BLOCKED_METHOD_PATHS
+
+
+def validate_charts_query(query_string: str) -> bool:
+    """
+    Validate /charts query string against ALLOWED_CHARTS (issue #6353).
+    Returns True if no chart param (upstream defaults to Battery) or chart in allowlist.
+    Returns False if chart outside allowlist or given more than once.
+    """
+    if not query_string:
+        # B5: /charts with no chart parameter must be allowed (upstream defaults to Battery)
+        return True
+    from urllib.parse import parse_qs
+    params = parse_qs(query_string, keep_blank_values=True)
+    chart_values = params.get("chart", [])
+    if len(chart_values) == 0:
+        # No chart param in query
+        return True
+    if len(chart_values) != 1:
+        # Multiple chart params
+        return False
+    return chart_values[0] in ALLOWED_CHARTS
+
+
+def validate_entity_query(query_string: str) -> bool:
+    r"""
+    Validate /entity query string (issue #6353).
+    An empty query is allowed (the page renders its entity picker).
+    Every entity_id (the UI sends one per selected entity) must match
+    \A[a-z0-9_]+\.[a-z0-9_]+\Z.
+    Every entity_attribute (comma-separated attribute list, may be empty) must
+    match \A[A-Za-z0-9_,]{0,128}\Z.
+    Other parameters (days, entity_search, ...) are not interpreted here.
+    """
+    if not query_string:
+        return True
+    from urllib.parse import parse_qs
+    params = parse_qs(query_string, keep_blank_values=True)
+
+    for entity_id in params.get("entity_id", []):
+        if not ENTITY_ID_PATTERN.match(entity_id):
+            return False
+
+    for attr in params.get("entity_attribute", []):
+        if not ENTITY_ATTRIBUTE_PATTERN.match(attr):
+            return False
+        # Each comma-separated element must match on its own (\Z, no trailing newline).
+        for element in attr.split(","):
+            if not ENTITY_ATTRIBUTE_ELEMENT_PATTERN.match(element):
+                return False
+
+    return True
+
+
+def validate_entity_post_fields(entity_ids) -> bool:
+    r"""
+    Validate the entity_id form field(s) of POST /entity (issue #6353).
+    The Predbat UI submits exactly one entity_id (switch toggle via fetch
+    FormData, number/select via a regular form), plus value and days.
+    Exactly one entity_id must be present and match ENTITY_ID_PATTERN
+    (\A...\Z, so a trailing newline is rejected).
+    """
+    values = list(entity_ids)
+    if len(values) != 1:
+        return False
+    value = values[0]
+    return isinstance(value, str) and ENTITY_ID_PATTERN.match(value) is not None
+
 
 # Vendor modules that open an additional aiohttp listener.
 EXTRA_LISTENER_MODULES = ("web_mcp",)
@@ -214,10 +307,24 @@ def mask_sensitive_response_fields() -> None:
     web.WebInterface.html_component_config = html_component_config
 
 
+def _apply_security_headers(response):
+    """Apply the #6353 security headers and return the same response."""
+    # Issue #6353: security headers
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Content-Security-Policy"] = (
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    )
+    return response
+
+
 def restrict_web_to_ingress() -> None:
     """
     Defensive hardening: restrict UI to ingress, disable raw apps.yaml
     editor/export endpoints (apps.yaml is regenerated on every start).
+    
+    Issue #6353: validate /charts and /entity query params, add security headers.
 
     Replace web.web (aiohttp.web) with a ModuleType shim whose Application
     factory prepends middleware without editing vendor code.
@@ -232,15 +339,56 @@ def restrict_web_to_ingress() -> None:
         if remote:
             allowed.add(remote)
 
+    async def _entity_post_is_valid(request) -> bool:
+        """Validate entity_id in the POST /entity body (form or multipart)."""
+        try:
+            # aiohttp caches the parsed body, so the handler can read it again.
+            postdata = await request.post()
+        except aiohttp_web.HTTPException as exc:
+            _apply_security_headers(exc)
+            raise
+        except Exception:
+            return False
+        return validate_entity_post_fields(postdata.getall("entity_id", []))
+
     @aiohttp_web.middleware
     async def ingress_only(request, handler):
         if is_blocked_request(getattr(request, "method", "GET"), request.path):
-            return aiohttp_web.Response(
-                text="Disabled in kamien5 fork", status=403
+            return _apply_security_headers(
+                aiohttp_web.Response(
+                    text="Disabled in kamien5 fork", status=403
+                )
             )
         if request.remote not in allowed:
-            return aiohttp_web.Response(text="Forbidden", status=403)
-        return await handler(request)
+            return _apply_security_headers(
+                aiohttp_web.Response(text="Forbidden", status=403)
+            )
+        
+        # Issue #6353: validate query params for /charts and /entity
+        norm_path = _normalize_path(request.path)
+        if norm_path == "/charts":
+            if not validate_charts_query(request.query_string):
+                return _apply_security_headers(
+                    aiohttp_web.Response(text="Bad Request", status=400)
+                )
+        elif norm_path == "/entity":
+            if (getattr(request, "method", "GET") or "GET").upper() == "POST":
+                # POST: the UI sends entity_id/value/days in the body, not the query.
+                if not await _entity_post_is_valid(request):
+                    return _apply_security_headers(
+                        aiohttp_web.Response(text="Bad Request", status=400)
+                    )
+            elif not validate_entity_query(request.query_string):
+                return _apply_security_headers(
+                    aiohttp_web.Response(text="Bad Request", status=400)
+                )
+        
+        try:
+            response = await handler(request)
+        except aiohttp_web.HTTPException as exc:
+            _apply_security_headers(exc)
+            raise
+        return _apply_security_headers(response)
 
     shim = types.ModuleType("aiohttp.web")
     shim.__dict__.update(aiohttp_web.__dict__)

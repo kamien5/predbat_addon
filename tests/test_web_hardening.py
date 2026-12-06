@@ -332,7 +332,7 @@ class WebHardeningTestCase(unittest.TestCase):
 
         async def status(method, path, remote="172.30.32.2"):
             resp = await middleware(
-                types.SimpleNamespace(remote=remote, path=path, method=method),
+                types.SimpleNamespace(remote=remote, path=path, method=method, query_string=""),
                 ok_handler,
             )
             return resp.status
@@ -635,6 +635,562 @@ class WebHardeningTestCase(unittest.TestCase):
             )
         for method, path in sorted(launch_mod.BLOCKED_METHOD_PATHS):
             self.assertIn((method, path), routes, msg="restricted route missing: {} {}".format(method, path))
+
+
+class Issue6353ValidationTestCase(unittest.TestCase):
+    """Test #6353 XSS mitigation: query validation and security headers."""
+    
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.mkdtemp(prefix="predbat_6353_")
+        self._predbat_dir = os.path.join(self._tmpdir, "predbat")
+        os.makedirs(self._predbat_dir)
+        shutil.copy(LAUNCH_SRC, os.path.join(self._predbat_dir, "launch.py"))
+        # Copy vendor/web.py stub for restrict_web_to_ingress() import
+        vendor_dir = os.path.join(self._predbat_dir, "vendor")
+        os.makedirs(vendor_dir, exist_ok=True)
+        web_stub = os.path.join(vendor_dir, "web.py")
+        with open(web_stub, "w", encoding="utf-8") as f:
+            f.write("# Stub for test\n")
+        sys.path.insert(0, self._predbat_dir)
+        self._launch = importlib.import_module("launch")
+    
+    def tearDown(self) -> None:
+        sys.path = [p for p in sys.path if p != self._predbat_dir]
+        if "launch" in sys.modules:
+            del sys.modules["launch"]
+        shutil.rmtree(self._tmpdir, ignore_errors=True)
+    
+    def test_valid_chart_allowed(self) -> None:
+        """Valid chart from allowlist."""
+        for chart in self._launch.ALLOWED_CHARTS:
+            with self.subTest(chart=chart):
+                self.assertTrue(self._launch.validate_charts_query(f"chart={chart}"))
+    
+    def test_invalid_chart_rejected(self) -> None:
+        """Chart outside allowlist returns False."""
+        self.assertFalse(self._launch.validate_charts_query("chart=InvalidChart"))
+        self.assertFalse(self._launch.validate_charts_query("chart=<script>alert(1)</script>"))
+        self.assertFalse(self._launch.validate_charts_query("chart=../etc/passwd"))
+        self.assertFalse(self._launch.validate_charts_query("chart=';alert(1)//"))
+        self.assertFalse(self._launch.validate_charts_query("chart=</script>"))
+    
+    def test_chart_with_xss_payload_rejected(self) -> None:
+        """XSS payloads in chart param get 400 before reaching handler."""
+        xss_payloads = [
+            "';alert(1)//",
+            "</script><script>alert(1)</script>",
+            "<img src=x onerror=alert(1)>",
+            "javascript:alert(1)",
+        ]
+        for payload in xss_payloads:
+            with self.subTest(payload=payload):
+                self.assertFalse(
+                    self._launch.validate_charts_query(f"chart={payload}"),
+                    f"XSS payload {payload} was not rejected"
+                )
+    
+    def test_query_with_no_chart_key_allowed(self) -> None:
+        """Query with no chart key (or empty) is allowed (upstream defaults to Battery)."""
+        # B5: /charts with no chart parameter must be allowed
+        self.assertTrue(self._launch.validate_charts_query(""))
+        # Query with other params but no chart
+        self.assertTrue(self._launch.validate_charts_query("other=value"))
+    
+    def test_no_chart_param_allowed(self) -> None:
+        """Empty query (upstream defaults to Battery) must be allowed."""
+        # B5: /charts with no chart parameter must be allowed
+        self.assertTrue(self._launch.validate_charts_query(""))
+    
+    def test_duplicate_chart_param_rejected(self) -> None:
+        """Multiple chart params return False."""
+        self.assertFalse(self._launch.validate_charts_query("chart=Battery&chart=Power"))
+    
+    def test_chart_trailing_newline_rejected(self) -> None:
+        """Trailing newline in chart param rejected (regex must use \\Z not $)."""
+        self.assertFalse(self._launch.validate_charts_query("chart=Battery%0a"))
+        self.assertFalse(self._launch.validate_charts_query("chart=Battery\n"))
+    
+    def test_valid_entity_id_allowed(self) -> None:
+        """Valid entity_id returns True."""
+        self.assertTrue(self._launch.validate_entity_query("entity_id=sensor.battery_soc"))
+        self.assertTrue(self._launch.validate_entity_query("entity_id=switch.predbat_auto_update"))
+    
+    def test_invalid_entity_id_rejected(self) -> None:
+        """entity_id outside pattern returns False."""
+        self.assertFalse(self._launch.validate_entity_query("entity_id=invalid"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=SENSOR.test"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=sensor.test@example"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=sensor.test;rm -rf /"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=<script>alert(1)</script>"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=';alert(1)//"))
+    
+    def test_entity_xss_payload_rejected(self) -> None:
+        """XSS payloads in entity_id get 400 before reaching handler."""
+        xss_payloads = [
+            "';alert(1)//",
+            "</script>",
+            "<img src=x onerror=alert(1)>",
+        ]
+        for payload in xss_payloads:
+            with self.subTest(payload=payload):
+                self.assertFalse(
+                    self._launch.validate_entity_query(f"entity_id={payload}"),
+                    f"XSS payload {payload} was not rejected"
+                )
+    
+    def test_entity_trailing_newline_rejected(self) -> None:
+        """Trailing newline in entity_id rejected (regex must use \\Z not $)."""
+        self.assertFalse(self._launch.validate_entity_query("entity_id=sensor.test%0a"))
+        self.assertFalse(self._launch.validate_entity_query("entity_id=sensor.test\n"))
+    
+    def test_entity_attribute_trailing_newline_rejected(self) -> None:
+        """Trailing newline in entity_attribute rejected."""
+        self.assertFalse(
+            self._launch.validate_entity_query("entity_id=sensor.test&entity_attribute=state%0a")
+        )
+        self.assertFalse(
+            self._launch.validate_entity_query("entity_id=sensor.test&entity_attribute=state\n")
+        )
+    
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_security_headers_on_success_response(self) -> None:
+        """Security headers present on 200 responses (exercise real middleware)."""
+        async def test_headers():
+            # Import vendor web module to satisfy restrict_web_to_ingress
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp
+            import aiohttp.web as aiohttp_web
+            
+            # Create fake web module for launch.py
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
+            
+            async def dummy_handler(request):
+                return aiohttp_web.Response(text="OK", status=200)
+            
+            # Reload launch module with web in sys.modules
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
+            app.router.add_get("/test", dummy_handler)
+            
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
+            try:
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = runner.addresses[0][1]
+                
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(f"http://127.0.0.1:{port}/test") as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                        self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
+                        self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+                        self.assertIn("object-src 'none'", resp.headers.get("Content-Security-Policy", ""))
+            finally:
+                if runner is not None:
+                    await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
+        
+        asyncio.run(test_headers())
+    
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_security_headers_on_400_response(self) -> None:
+        """Security headers present on 400 responses (invalid query)."""
+        async def test_headers_400():
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp
+            import aiohttp.web as aiohttp_web
+            
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
+            
+            async def charts_handler(request):
+                return aiohttp_web.Response(text="Charts", status=200)
+            
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
+            app.router.add_get("/charts", charts_handler)
+            
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
+            try:
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = runner.addresses[0][1]
+                
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(
+                        f"http://127.0.0.1:{port}/charts?chart=<script>alert(1)</script>"
+                    ) as resp:
+                        self.assertEqual(resp.status, 400)
+                        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                        self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+            finally:
+                if runner is not None:
+                    await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
+        
+        asyncio.run(test_headers_400())
+    
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_security_headers_on_403_response(self) -> None:
+        """Security headers present on 403 responses (blocked path)."""
+        async def test_headers_403():
+            import sys
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            
+            import aiohttp
+            import aiohttp.web as aiohttp_web
+            
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
+            
+            async def handler(request):
+                return aiohttp_web.Response(text="OK", status=200)
+            
+            launch_mod = self._launch
+            with redirect_stdout(io.StringIO()):
+                launch_mod.restrict_web_to_ingress()
+            
+            app = fake_web.web.Application()
+            app.router.add_get("/apps_editor", handler)
+            
+            runner = aiohttp_web.AppRunner(app)
+            await runner.setup()
+            try:
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = runner.addresses[0][1]
+                
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(f"http://127.0.0.1:{port}/apps_editor") as resp:
+                        self.assertEqual(resp.status, 403)
+                        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            finally:
+                if runner is not None:
+                    await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
+        
+        asyncio.run(test_headers_403())
+
+
+    # ------------------------------------------------------------------
+    # /entity regression tests (pure validators)
+    # ------------------------------------------------------------------
+
+    def test_entity_empty_query_allowed(self) -> None:
+        """Empty GET /entity (no params) renders the entity picker and must pass."""
+        self.assertTrue(self._launch.validate_entity_query(""))
+
+    def test_entity_days_only_query_allowed(self) -> None:
+        """History Days form with no entity selected sends only days=N."""
+        self.assertTrue(self._launch.validate_entity_query("days=14"))
+        self.assertTrue(self._launch.validate_entity_query("entity_search=&days=7"))
+
+    def test_entity_multiple_valid_entity_ids_allowed(self) -> None:
+        """The UI sends one entity_id per selected entity."""
+        self.assertTrue(
+            self._launch.validate_entity_query(
+                "entity_id=sensor.battery_soc&entity_attribute=state"
+                "&entity_id=switch.predbat_auto_update&entity_attribute=&days=7"
+            )
+        )
+
+    def test_entity_one_invalid_entity_id_among_many_rejected(self) -> None:
+        self.assertFalse(
+            self._launch.validate_entity_query(
+                "entity_id=sensor.battery_soc&entity_id=<script>alert(1)</script>"
+            )
+        )
+        self.assertFalse(
+            self._launch.validate_entity_query("entity_id=sensor.ok&entity_id=sensor.bad%0a")
+        )
+        self.assertFalse(self._launch.validate_entity_query("entity_id="))
+
+    def test_entity_attribute_valid_and_invalid(self) -> None:
+        q = "entity_id=sensor.test&entity_attribute={}"
+        self.assertTrue(self._launch.validate_entity_query(q.format("state")))
+        self.assertTrue(self._launch.validate_entity_query(q.format("")))
+        self.assertTrue(self._launch.validate_entity_query(q.format("unit_of_measurement,friendly_name")))
+        self.assertTrue(self._launch.validate_entity_query(q.format("a" * 128)))
+        self.assertFalse(self._launch.validate_entity_query(q.format("a" * 129)))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state%0a")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state\n")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("a b")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("<script>")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state;x")))
+
+    def test_entity_attribute_each_element_validated(self) -> None:
+        q = "entity_id=sensor.test&entity_attribute={}"
+        self.assertTrue(self._launch.validate_entity_query(q.format("state,unit,friendly_name")))
+        self.assertTrue(self._launch.validate_entity_query(q.format("state,,unit")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state%0a,unit")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state,unit%0a")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state,bad%20attr")))
+        self.assertFalse(self._launch.validate_entity_query(q.format("state,<x>")))
+        # one entity_attribute per entity_id, each validated
+        self.assertFalse(
+            self._launch.validate_entity_query(
+                "entity_id=sensor.a&entity_attribute=state&entity_id=sensor.b&entity_attribute=bad%0a"
+            )
+        )
+
+    def test_entity_post_fields_validation(self) -> None:
+        v = self._launch.validate_entity_post_fields
+        self.assertTrue(v(["switch.predbat_auto_update"]))
+        self.assertTrue(v(["number.predbat_forecast_hours"]))
+        self.assertFalse(v([]))
+        self.assertFalse(v(["switch.a", "switch.b"]))
+        self.assertFalse(v(["invalid"]))
+        self.assertFalse(v(["switch.test%0a"]))
+        self.assertFalse(v(["switch.test\n"]))
+        self.assertFalse(v(["<script>alert(1)</script>"]))
+        self.assertFalse(v([""]))
+
+    # ------------------------------------------------------------------
+    # /entity regression tests (real middleware over a real socket)
+    # ------------------------------------------------------------------
+
+    def _serve_and_request(self, client_coro, allowed_remotes=None):
+        """Run the production middleware on a real aiohttp server and call client_coro(session, base, seen)."""
+        seen = {"post": []}
+
+        async def main():
+            import aiohttp
+            import aiohttp.web as aiohttp_web
+
+            vendor_path = os.path.join(REPO_ROOT, "predbat", "vendor")
+            if vendor_path not in sys.path:
+                sys.path.insert(0, vendor_path)
+            fake_web = types.ModuleType("web")
+            fake_web.web = aiohttp_web
+            sys.modules["web"] = fake_web
+
+            async def entity_get(request):
+                return aiohttp_web.Response(text="entity page", status=200)
+
+            async def entity_post(request):
+                # Like Predbat's html_entity_post: reads the body after the middleware did.
+                postdata = await request.post()
+                seen["post"].append(dict(postdata))
+                raise fake_web.web.HTTPFound("./entity?entity_id={}&days={}".format(
+                    postdata.get("entity_id", ""), postdata.get("days", "7")))
+
+            async def boom(request):
+                raise fake_web.web.HTTPNotFound(text="handler 404")
+
+            launch_mod = self._launch
+            saved_remotes = launch_mod.ALLOWED_REMOTES
+            if allowed_remotes is not None:
+                launch_mod.ALLOWED_REMOTES = set(allowed_remotes)
+            try:
+                with redirect_stdout(io.StringIO()):
+                    launch_mod.restrict_web_to_ingress()
+            finally:
+                launch_mod.ALLOWED_REMOTES = saved_remotes
+
+            app = fake_web.web.Application()
+            app.router.add_get("/entity", entity_get)
+            app.router.add_post("/entity", entity_post)
+            app.router.add_get("/boom", boom)
+
+            runner = None
+            try:
+                runner = aiohttp_web.AppRunner(app)
+                await runner.setup()
+                site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = runner.addresses[0][1]
+                async with aiohttp.ClientSession() as session:
+                    return await client_coro(session, f"http://127.0.0.1:{port}", seen)
+            finally:
+                if runner is not None:
+                    await runner.cleanup()
+                if "web" in sys.modules:
+                    del sys.modules["web"]
+
+        return asyncio.run(main())
+
+    def _assert_security_headers(self, resp) -> None:
+        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
+        self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+        self.assertIn("object-src 'none'", resp.headers.get("Content-Security-Policy", ""))
+
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_entity_get_requests_over_http(self) -> None:
+        async def client(session, base, seen):
+            results = {}
+            for name, query in (
+                ("empty", ""),
+                ("days_only", "?days=14"),
+                ("days_7", "?days=7"),
+                ("multi_valid", "?entity_id=sensor.a_b&entity_attribute=state,unit&entity_id=switch.c&entity_attribute=&days=7"),
+                ("one_invalid", "?entity_id=sensor.a_b&entity_id=bad%20id"),
+                ("attr_newline", "?entity_id=sensor.a_b&entity_attribute=state%0a"),
+                ("attr_element_newline", "?entity_id=sensor.a_b&entity_attribute=state%0a,unit"),
+                ("attr_comma_list", "?entity_id=sensor.a_b&entity_attribute=state,unit,friendly_name"),
+                ("id_newline", "?entity_id=sensor.a_b%0a"),
+            ):
+                async with session.get(base + "/entity" + query) as resp:
+                    self._assert_security_headers(resp)
+                    results[name] = resp.status
+            return results
+
+        results = self._serve_and_request(client)
+        self.assertEqual(results["empty"], 200)
+        self.assertEqual(results["days_only"], 200)
+        self.assertEqual(results["days_7"], 200)
+        self.assertEqual(results["multi_valid"], 200)
+        self.assertEqual(results["one_invalid"], 400)
+        self.assertEqual(results["attr_newline"], 400)
+        self.assertEqual(results["attr_element_newline"], 400)
+        self.assertEqual(results["attr_comma_list"], 200)
+        self.assertEqual(results["id_newline"], 400)
+
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_entity_post_requests_over_http(self) -> None:
+        async def client(session, base, seen):
+            import aiohttp
+
+            results = {}
+
+            # Switch toggle: browser FormData -> multipart/form-data (see get_entity_toggle_js).
+            form = aiohttp.FormData(default_to_multipart=True)
+            form.add_field("entity_id", "switch.predbat_auto_update")
+            form.add_field("days", "7")
+            form.add_field("value", "on")
+            async with session.post(base + "/entity", data=form, allow_redirects=False) as resp:
+                self._assert_security_headers(resp)
+                results["toggle"] = resp.status
+
+            # Number/select/History Days style: urlencoded form with entity_id, days, value.
+            async with session.post(
+                base + "/entity",
+                data={"entity_id": "number.predbat_forecast_hours", "days": "14", "value": "48"},
+                allow_redirects=False,
+            ) as resp:
+                self._assert_security_headers(resp)
+                results["number"] = resp.status
+
+            for name, data in (
+                ("invalid_urlencoded", {"entity_id": "<script>alert(1)</script>", "days": "7", "value": "on"}),
+                ("invalid_newline", {"entity_id": "switch.test\n", "days": "7", "value": "on"}),
+                ("missing", {"days": "7", "value": "on"}),
+            ):
+                async with session.post(base + "/entity", data=data, allow_redirects=False) as resp:
+                    self._assert_security_headers(resp)
+                    results[name] = resp.status
+
+            # POST: query string is not validated (UI sends data in the body only).
+            async with session.post(
+                base + "/entity?days=7",
+                data={"entity_id": "switch.predbat_auto_update", "days": "7", "value": "on"},
+                allow_redirects=False,
+            ) as resp:
+                self._assert_security_headers(resp)
+                results["post_with_query"] = resp.status
+
+            bad_form = aiohttp.FormData(default_to_multipart=True)
+            bad_form.add_field("entity_id", "not an entity")
+            bad_form.add_field("value", "on")
+            async with session.post(base + "/entity", data=bad_form, allow_redirects=False) as resp:
+                self._assert_security_headers(resp)
+                results["invalid_multipart"] = resp.status
+            return results
+
+        results = self._serve_and_request(client)
+        # HTTPFound (302) raised by the handler is a valid pass-through.
+        self.assertEqual(results["toggle"], 302)
+        self.assertEqual(results["number"], 302)
+        self.assertEqual(results["post_with_query"], 302)
+        self.assertEqual(results["invalid_urlencoded"], 400)
+        self.assertEqual(results["invalid_newline"], 400)
+        self.assertEqual(results["missing"], 400)
+        self.assertEqual(results["invalid_multipart"], 400)
+
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_entity_post_body_still_readable_by_handler(self) -> None:
+        """The middleware reads the body; the handler must still see all fields."""
+        async def client(session, base, seen):
+            import aiohttp
+
+            form = aiohttp.FormData(default_to_multipart=True)
+            form.add_field("entity_id", "switch.predbat_auto_update")
+            form.add_field("days", "7")
+            form.add_field("value", "off")
+            async with session.post(base + "/entity", data=form, allow_redirects=False) as resp:
+                self.assertEqual(resp.status, 302)
+                self.assertIn("entity_id=switch.predbat_auto_update", resp.headers.get("Location", ""))
+            return seen
+
+        seen = self._serve_and_request(client)
+        self.assertEqual(
+            seen["post"],
+            [{"entity_id": "switch.predbat_auto_update", "days": "7", "value": "off"}],
+        )
+
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_foreign_remote_gets_403_with_headers(self) -> None:
+        """A remote outside ALLOWED_REMOTES (here 127.0.0.1 is made foreign) gets 403 + security headers."""
+        async def client(session, base, seen):
+            results = {}
+            async with session.get(base + "/entity") as resp:
+                self._assert_security_headers(resp)
+                results["get"] = resp.status
+            async with session.post(
+                base + "/entity",
+                data={"entity_id": "switch.predbat_auto_update", "days": "7", "value": "on"},
+                allow_redirects=False,
+            ) as resp:
+                self._assert_security_headers(resp)
+                results["post"] = resp.status
+            return results
+
+        results = self._serve_and_request(client, allowed_remotes={"172.30.32.2"})
+        self.assertEqual(results["get"], 403)
+        self.assertEqual(results["post"], 403)
+        self.assertEqual(self._launch.ALLOWED_REMOTES, {"172.30.32.2", "127.0.0.1", "::1"})
+
+    @unittest.skipUnless(_AIOHTTP_AVAILABLE, "aiohttp not available")
+    def test_security_headers_on_http_exception(self) -> None:
+        """HTTPException raised by a handler or by routing (404) carries the security headers."""
+        async def client(session, base, seen):
+            results = {}
+            async with session.get(base + "/boom") as resp:
+                self._assert_security_headers(resp)
+                results["handler_404"] = resp.status
+            async with session.get(base + "/no_such_route") as resp:
+                self._assert_security_headers(resp)
+                results["unknown_route_404"] = resp.status
+            return results
+
+        results = self._serve_and_request(client)
+        self.assertEqual(results["handler_404"], 404)
+        self.assertEqual(results["unknown_route_404"], 404)
 
 
 if __name__ == "__main__":

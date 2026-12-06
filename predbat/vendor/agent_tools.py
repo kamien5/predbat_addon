@@ -22,6 +22,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 from utils import (
+    PackedRates,
     SECRET_MASK,
     parse_yaml_path,
     resolve_nested_yaml_value,
@@ -1129,6 +1130,8 @@ class PredbatTools:
                     continue
                 if key in ("args", "args_from_apps_yaml"):
                     value = mask_secret_args(value)
+                # A packed rate series is described and returned as the dict it stands for
+                value = PackedRates.unpack(value)
 
                 fits, safe, size = measure_state_value(value, max_bytes)
                 if not fits:
@@ -1616,7 +1619,7 @@ class PredbatTools:
             # reason: a one-off browse of any HA entity must not become a permanent subscription.
             # Offloaded for the same reason get_log is: get_history_wrapper reaches
             # HAInterface.get_history, which chunks the window at HISTORY_CHUNK_DAYS and issues
-            # one synchronous requests.get per chunk, each with TIMEOUT (300s) to spare. A 30-day
+            # one synchronous http_get per chunk, each with TIMEOUT (300s) to spare. A 30-day
             # window is up to 11 sequential blocking fetches of potentially tens of megabytes,
             # and tracked=False means none of it is cached, so every call refetches. Run on the
             # event loop that would freeze the component - and with it every chat and MCP request

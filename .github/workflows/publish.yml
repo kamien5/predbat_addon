@@ -48,6 +48,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          
+      - name: Assert ref == main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ] && ! [[ "$REF" =~ ^refs/tags/kamien5-v ]]; then
+            echo "Error: publish workflow must run on main branch or kamien5-v* tag, got ${REF}"
+            exit 1
+          fi
 
       - name: Assert workflow_dispatch SHA
         if: github.event_name == 'workflow_dispatch'
@@ -60,6 +70,22 @@ jobs:
           fi
           if [[ "$GITHUB_SHA" != "$EXPECTED_SHA" ]]; then
             echo "::error::github.sha ${GITHUB_SHA} != expected_sha ${EXPECTED_SHA}"
+            exit 1
+          fi
+      
+      - name: Assert tag push on main
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          # Verify tag points to current commit
+          TAG="${GITHUB_REF#refs/tags/}"
+          if ! git rev-parse --verify "$TAG^{commit}" &>/dev/null; then
+            echo "::error::Tag $TAG does not exist"
+            exit 1
+          fi
+          # Verify tag is reachable from main
+          git fetch origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
+            echo "::error::Tag $TAG (${GITHUB_SHA}) is not on main branch"
             exit 1
           fi
 
@@ -117,7 +143,7 @@ jobs:
             --build-arg "BUILD_ARCH=$ARCH" \
             --build-arg "BUILD_VERSION=$VERSION" \
             --build-arg "BUILD_NAME=Predbat (kamien5 fork)" \
-            --build-arg "BUILD_DESCRIPTION=Predbat v9.7.10 pinned" \
+            --build-arg "BUILD_DESCRIPTION=Predbat v9.10.8 pinned" \
             --build-arg "BUILD_REF=${GITHUB_SHA}" \
             --build-arg "BUILD_REPOSITORY=kamien5/predbat_addon" \
             --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
