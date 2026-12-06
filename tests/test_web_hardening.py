@@ -645,6 +645,12 @@ class Issue6353ValidationTestCase(unittest.TestCase):
         self._predbat_dir = os.path.join(self._tmpdir, "predbat")
         os.makedirs(self._predbat_dir)
         shutil.copy(LAUNCH_SRC, os.path.join(self._predbat_dir, "launch.py"))
+        # Copy vendor/web.py stub for restrict_web_to_ingress() import
+        vendor_dir = os.path.join(self._predbat_dir, "vendor")
+        os.makedirs(vendor_dir, exist_ok=True)
+        web_stub = os.path.join(vendor_dir, "web.py")
+        with open(web_stub, "w", encoding="utf-8") as f:
+            f.write("# Stub for test\n")
         sys.path.insert(0, self._predbat_dir)
         self._launch = importlib.import_module("launch")
     

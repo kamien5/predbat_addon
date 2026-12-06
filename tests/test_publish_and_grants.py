@@ -127,7 +127,7 @@ class CanonicalGrantTestCase(unittest.TestCase):
         # version_latest check for 1.7.1-kamien5.6
         self.assertIn('version_latest == "1.7.1-kamien5.6"', text)
         # Tree-check rule (not hardcoded hash)
-        self.assertIn("tree(merge commit) == tree(SHA approved in review)", text.lower())
+        self.assertIn("tree(merge commit) == tree(sha approved in review)", text.lower())
         # Consumed grants
         for label, sha in CONSUMED_GRANTS.items():
             self.assertIn(sha, text, f"Consumed grant {label} not found")
