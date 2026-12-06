@@ -762,6 +762,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             if vendor_path not in sys.path:
                 sys.path.insert(0, vendor_path)
             
+            import aiohttp
             import aiohttp.web as aiohttp_web
             
             # Create fake web module for launch.py
@@ -786,7 +787,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                async with aiohttp_web.ClientSession() as session:
+                async with aiohttp.ClientSession() as session:
                     async with session.get(f"http://127.0.0.1:{site._port}/test") as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
@@ -810,6 +811,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             if vendor_path not in sys.path:
                 sys.path.insert(0, vendor_path)
             
+            import aiohttp
             import aiohttp.web as aiohttp_web
             
             fake_web = types.ModuleType("web")
@@ -832,7 +834,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                async with aiohttp_web.ClientSession() as session:
+                async with aiohttp.ClientSession() as session:
                     async with session.get(
                         f"http://127.0.0.1:{site._port}/charts?chart=<script>alert(1)</script>"
                     ) as resp:
@@ -856,6 +858,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
             if vendor_path not in sys.path:
                 sys.path.insert(0, vendor_path)
             
+            import aiohttp
             import aiohttp.web as aiohttp_web
             
             fake_web = types.ModuleType("web")
@@ -878,7 +881,7 @@ class Issue6353ValidationTestCase(unittest.TestCase):
                 site = aiohttp_web.TCPSite(runner, "127.0.0.1", 0)
                 await site.start()
                 
-                async with aiohttp_web.ClientSession() as session:
+                async with aiohttp.ClientSession() as session:
                     async with session.get(f"http://127.0.0.1:{site._port}/apps_editor") as resp:
                         self.assertEqual(resp.status, 403)
                         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
