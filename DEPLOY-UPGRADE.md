@@ -1,28 +1,28 @@
-# Predbat v9.7.10 Deployment and Upgrade
+# Predbat v9.10.8 Deployment and Upgrade
 
-**Branch**: `cursor/vendor-predbat-v9.7.0-2ba3`  
-**PR**: [#5](https://github.com/kamien5/predbat_addon/pull/5)  
-**Addon**: `1.7.1-kamien5.5`  
-**Engine**: Predbat **v9.7.10** (`54a8cbb2b8bf66fd1005053cd89d6c80725c2801`)  
-**Status**: Ready for parallel Security + QA review of the **same PR #5 head SHA**. Do not merge until both approve. No live HA/Mac mutation from this document.
+**Branch**: `cursor/vendor-predbat-v9.10.8-402a`  
+**PR**: TBD (zostanie utworzony po finalnym commicie)
+**Addon**: `1.7.1-kamien5.6`  
+**Engine**: Predbat **v9.10.8** (`3ab0b4419390d1d890530b943a14551ae0c093ea`)  
+**Status**: Ready for parallel Security + QA review of the **same PR head SHA**. Do not merge until both approve. No live HA/Mac mutation from this document.
 
 This file is the **single source of truth** for the upgrade. Historical notes in `CORRECTIONS-v9.7.0.md` / `SECURITY-REVIEW-v9.7.0.md` do not override it.
 
 ---
 
-## Live HA audit (2026-11-13 15:42 CET)
+## Live HA audit (przed upgrade)
 
-Recorded on the production host **before** this upgrade (read-only):
+Obecna wersja na produkcji (stan przed upgrade do v9.10.8):
 
 | Item | Live value |
 |------|------------|
-| Installed addon | `1.7.1-kamien5.3` |
-| Predbat Core | `v9.6.5` |
+| Installed addon | `1.7.1-kamien5.5` |
+| Predbat Core | `v9.7.10` |
 | `switch.predbat_auto_update` | `off` |
 | `min_soc_on_grid` | `11%` |
-| `update.predbat_version` | sees upstream **`v9.7.10`** |
+| `update.predbat_version` | sees upstream **`v9.10.8`** (lub nowsze) |
 
-This PR vendors that same upstream tag into the hardened fork. It does **not** change live HA.
+Ten PR vendoruje upstream tag **v9.10.8** do hardened fork. Nie mutuje live HA.
 
 ---
 
@@ -40,20 +40,27 @@ Sign-off is on the **current head of PR #5**, not on historical SHAs `6e88899…
 
 ---
 
-## Why v9.7.10 (not stay on v9.7.0)
+## Why v9.10.8
 
-Upstream `springfall2008/batpred` latest release is **v9.7.10** (2026-11-11), commit `54a8cbb2b8bf66fd1005053cd89d6c80725c2801`. Live HA already sees that tag.
+Upstream `springfall2008/batpred` latest stable release (stan 2026-12-06): **v9.10.8** (2026-12-04), commit `3ab0b4419390d1d890530b943a14551ae0c093ea`.
 
-v9.7.0→v9.7.10 is a straight patch series (v9.7.1 … v9.7.10): Hanchu/Sunsynk/Octopus/GE Cloud fixes, kernel speed-ups, History billing, Growatt **experimental** (not used — this install is FoxESS), and MCP metadata/proxy-URL hardening on top of the v9.7.0 OAuth fixes. `github.py` / `download.py` are unchanged vs v9.7.0.
+v9.7.10 → v9.10.8: 186 commitów (v9.7.11, v9.8.0–v9.8.1, v9.9.0, v9.10.0–v9.10.8). Kluczowe zmiany:
+- **Zależności**: usunięto `requests` (aiohttp), `pyjwt` (stdlib), leniwe ładowanie `ruamel.yaml`
+- **v9.8.0**: battery rate grids (SoC × temperatura, uczenie krzywych) — **wyłączone** w tej instalacji (`battery_rate_grid_auto: False`)
+- **v9.9.0**: PV calibration 28-day window + shrink factors
+- **v9.10.0**: LoadML model v11 (retrain), Octopus API domain, Home Assistant restart resilience
+- **v9.10.3**: `update.predbat_version` raportuje `auto_update` z switcha
+- Szczegóły: `UPGRADE-v9.10.8.md`
 
-Vendored set: **118 files** (was 115; added `growatt.py`, `growatt_const.py`, `dummy_inverter.py`). MANIFEST verified.
+Vendored set: **124 files** (+6 vs v9.7.10: `battery_curve.py`, `battery_rate_grid.py`, `car_cancel.py`, `http_sync.py`, `jwt_hs256.py`, `pv_calibration.py`). MANIFEST verified.
 
-**Unchanged fork controls** (not taken from upstream defaults):
+**Unchanged fork controls** (nie wzięte z upstream defaults):
 
 - Self-update **OFF** (`launch.py` stubs + vendor `auto_update` default `False`)
-- Min SoC **11%** is the live HA entity `number.min_soc_on_grid` (not rewritten here)
-- FC/PV (external HA automation): **inside** a `Charging*` window Force Charge stays **on** despite high PV; **outside** `Charging*` windows high PV **blocks** Force Charge (inverter switches to `Self Use`)
-- MCP off + source-IP middleware (`FORBIDDEN_ENABLED_OPTIONS = ("mcp_enable",)`, ingress `172.30.32.2`)
+- Min SoC **11%** (encja HA `number.min_soc_on_grid`, nie przepisywana)
+- FC/PV (zewnętrzna automatyka HA): **wewnątrz** okna `Charging*` Force Charge **ON** mimo wysokiego PV; **poza** oknami `Charging*` wysokie PV **blokuje** Force Charge (falownik → `Self Use`)
+- MCP OFF + source-IP middleware (`FORBIDDEN_ENABLED_OPTIONS = ("mcp_enable",)`, ingress `172.30.32.2`)
+- **battery_rate_grid_auto: False** (nowe v9.8.0, wyłączone uczenie krzywych — planowanie z literałów `battery_rate_max` / `inverter_limit_charge` / `inverter_limit_discharge`)
 
 ---
 
@@ -106,36 +113,38 @@ Canonicalisation: `sha256(json.dumps(msg, sort_keys=True, ensure_ascii=True, sep
 | **W40** | Store reload (timeout 120 so the hash ≠ consumed W32) | `32e0b905acda79ce0561a3c30334eacf3466aa02b605ab0cd93f4e509b256df4` | `{"endpoint":"/store/reload","method":"post","timeout":120,"type":"supervisor/api"}` |
 | **W41** | Addon update; Supervisor schema `{backup, background}` only | `c93f100b55152cf300a2dc4473fecea2a2cad32e38da6c37d3f7be84f79b7074` | `{"data":{"backup":false},"endpoint":"/addons/fc83ef65_predbat/update","method":"post","timeout":1800,"type":"supervisor/api"}` |
 
-**Hard pre-check before W41:** GET `/store/addons/fc83ef65_predbat` (or `/addons/fc83ef65_predbat/info`) must show `version_latest == "1.7.1-kamien5.5"`. If not, **STOP** — do not send W41.
+**Hard pre-check before W41:** GET `/store/addons/fc83ef65_predbat` (or `/addons/fc83ef65_predbat/info`) must show `version_latest == "1.7.1-kamien5.6"`. If not, **STOP** — do not send W41.
 
 W40/W41 require **new FAL entries** on the Mac helper (native approval). Do not reset ledgers.
 
 ---
 
-## Security + QA checklist (same current PR #5 head SHA)
+## Security + QA checklist (same current PR head SHA)
 
-Both reviewers sign the **same** git SHA of this PR head (the SHA in the PR description, not `6e88899` / `2499317`).
+Both reviewers sign the **same** git SHA of this PR head (finalny SHA po wszystkich commitach, podany w PR description).
 
 ### Security
 
-- [ ] `predbat/VENDOR.txt` is `v9.7.10` / `54a8cbb2b8bf66fd1005053cd89d6c80725c2801` / 118 files
+- [ ] `predbat/VENDOR.txt` is `v9.10.8` / `3ab0b4419390d1d890530b943a14551ae0c093ea` / 124 files
 - [ ] `cd predbat/vendor && sha256sum --strict -c --quiet ../MANIFEST.sha256`
-- [ ] `apps.yaml` has no `mcp_enable: true` and no `auto_update: true`
+- [ ] `apps.yaml` has no `mcp_enable: true` and no `auto_update: true`; **ma** `battery_rate_grid_auto: False`
 - [ ] `launch.py` still stubs download helpers; MCP fail-closed; ingress IP allowlist
-- [ ] `config.yaml`: `image: ghcr.io/kamien5/predbat-addon/{arch}`, `hassio_api: false`, no `build: true`
+- [ ] `config.yaml`: `image: ghcr.io/kamien5/predbat-addon/{arch}`, `hassio_api: false`, no `build: true`, version `1.7.1-kamien5.6`
 - [ ] `build.yaml` base images still digest-pinned
 - [ ] `publish.yml`: `expected_sha` required on `workflow_dispatch`; `github.sha == expected_sha`; GHCR login **before** tag probe; tag probe fail-closed; permissions only `contents: read` + `packages: write` (no `id-token` / `attestations`)
-- [ ] W40 hash `32e0b905…` and W41 hash `c93f100b…` match helper FAL entries (new, unused). W32 / W33 / `20d0c320…` not issued
+- [ ] W40 hash `32e0b905…` and W41 hash `c93f100b…` match helper FAL entries (te same co PR #5, zużyte tam; potrzebne nowe granty dla v9.10.8). W32 / W33 / `20d0c320…` not issued
 - [ ] GHCR package public; version tag not overwritten
 - [ ] No merge, no live HA, no Mac helper install from this PR alone (merge is a **later** human step after both TAK)
+- [ ] Upstream issue #6353 (XSS in Web UI) NADAL OTWARTY — mitigacja: brak `ports:`, tylko ingress, zalecenie nie otwierać linków z obcych źródeł (patrz `UPGRADE-v9.10.8.md`)
 
 ### QA
 
 - [ ] GitHub Actions on **this** SHA: Unit tests, Docker build (amd64), Docker build (aarch64) all **success**
-- [ ] Local: `.venv/bin/python -m unittest discover -s tests -v` — no skipped tests in CI
-- [ ] Addon version string `1.7.1-kamien5.5`
-- [ ] After a future install (not now): Core reports v9.7.10; `switch.predbat_auto_update=off`; `min_soc_on_grid=11%`; FC/PV: **inside** `Charging*` Force Charge stays on despite high PV; **outside** `Charging*` high PV blocks Force Charge (inverter → `Self Use`) — external HA
+- [ ] Local: `python3 -m unittest discover -s tests -v` — wszystkie testy zielone (≥62 z PR #5 + nowe dla v9.10.8)
+- [ ] Addon version string `1.7.1-kamien5.6`
+- [ ] After a future install (not now): Core reports v9.10.8; `switch.predbat_auto_update=off`; `min_soc_on_grid=11%`; `battery_rate_grid_auto: False` (logi + sensory); FC/PV: **inside** `Charging*` Force Charge stays on despite high PV; **outside** `Charging*` high PV blocks Force Charge (inverter → `Self Use`) — external HA
 - [ ] Backup taken immediately before any mutation is full + unencrypted
+- [ ] Checklist z `UPGRADE-v9.10.8.md` po upgrade (LoadML retrain, PV calibration, auto_update, discharge usługi)
 
 ---
 
