@@ -108,14 +108,15 @@ Ledger is fail-closed. These hashes are **consumed or invalid** and must not be 
 
 Canonicalisation: `sha256(json.dumps(msg, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8"))`.
 
+**Active grants for PR #6** (hardcoded, not generated at T-1):
+
 | Label | Purpose | canon_sha256 | Exact message |
 |-------|---------|--------------|----------------|
-| **W40** | Store reload (timeout 120 so the hash ≠ consumed W32) | `32e0b905acda79ce0561a3c30334eacf3466aa02b605ab0cd93f4e509b256df4` | `{"endpoint":"/store/reload","method":"post","timeout":120,"type":"supervisor/api"}` |
-| **W41** | Addon update; Supervisor schema `{backup, background}` only | `c93f100b55152cf300a2dc4473fecea2a2cad32e38da6c37d3f7be84f79b7074` | `{"data":{"backup":false},"endpoint":"/addons/fc83ef65_predbat/update","method":"post","timeout":1800,"type":"supervisor/api"}` |
+| **P6-BKP** | Backup before update (name: `pre-predbat-9108-2026-12-06`) | *(placeholder; filled at T-1 after Security review)* | `{"data":{"name":"pre-predbat-9108-2026-12-06"},"endpoint":"/backups/new/full","method":"post","timeout":600,"type":"supervisor/api"}` |
+| **W50** | Store reload (timeout 121) | `b9a5ce157cd04cbe08d0c32f031146464eb93a25805e01608700f393bfa44f57` | `{"endpoint":"/store/reload","method":"post","timeout":121,"type":"supervisor/api"}` |
+| **W51** | Addon update; Supervisor schema `{backup, background}` only (timeout 1801) | `7428df00579bc5f5e2236fd67c8276100dbcb30c8a85f96fe2e4b8b8e7f28eee` | `{"data":{"backup":false},"endpoint":"/addons/fc83ef65_predbat/update","method":"post","timeout":1801,"type":"supervisor/api"}` |
 
-**Hard pre-check before W41:** GET `/store/addons/fc83ef65_predbat` (or `/addons/fc83ef65_predbat/info`) must show `version_latest == "1.7.1-kamien5.6"`. If not, **STOP** — do not send W41.
-
-W40/W41 require **new FAL entries** on the Mac helper (native approval). Do not reset ledgers.
+P6-BKP / W50 / W51 require **new FAL entries** on the Mac helper (native approval). After use, entries appear in `falownik_once_used.log` and helper returns to baseline. Do not reset ledgers.
 
 ---
 
@@ -155,8 +156,21 @@ Supervisor reads `config.yaml` from default branch **`main`**. Do not publish GH
 ```
 T−2:  Piotr or Marcin merge PR #6 into main
       (only after Security TAK and QA TAK on the same PR head SHA).
+
 T−1:  Record the merge commit SHA on main.
       Optional git tag: kamien5-v6 (addon 1.7.1-kamien5.6, engine v9.10.8).
+      
+      **B3 tree check (mandatory before publish):**
+      git rev-parse <merge_sha>^{tree} must equal 098f034c68330d3c777a95904748378826f5356a
+      If not, STOP — do not publish. Report actual tree hash to Security.
+      
+      Compute P6-BKP canon_sha256 (backup name pre-predbat-9108-2026-12-06)
+      and record it in the granted FAL entry. Payload:
+        {"data":{"name":"pre-predbat-9108-2026-12-06"},"endpoint":"/backups/new/full","method":"post","timeout":600,"type":"supervisor/api"}
+      
+      Backup stays only in HA /backup (never copied off HA), deleted after
+      successful deploy + 24-48h observation. Name removed from
+      UNENCRYPTED_FULL_BACKUP_NAMES after use.
 
 T0:   On main, run .github/workflows/publish.yml
       — workflow_dispatch with expected_sha=<merge commit SHA>
@@ -170,27 +184,39 @@ T1:   From the operator box, inspect GHCR (not HAOS docker inspect):
       and org.opencontainers.image.version == 1.7.1-kamien5.6.
       Record digests locally. Do not commit IMAGE-DIGESTS.md before deploy.
 
-T2:   Full unencrypted backup; verify info (protected=false, type=full, size>0)
+T2:   Pre-deploy ledger check on Mac (read-only grep):
+      falownik_once_used.log must contain 32e0b905 AND c93f100b (PR #5 consumed)
+      AND must NOT contain b9a5ce15 OR 7428df00 (PR #6 fresh).
+      If check fails, STOP — do not proceed.
 
-T3:   W40 store reload
-      32e0b905acda79ce0561a3c30334eacf3466aa02b605ab0cd93f4e509b256df4
+T3:   P6-BKP backup grant (name: pre-predbat-9108-2026-12-06; timeout 600)
+      (placeholder hash computed at T-1; recorded in FAL at T-1)
+      Verify backup created: GET /backups, check name matches, protected=false, type=full
 
-T4:   Pre-check W41 (hard STOP if it fails):
+T4:   W50 store reload (timeout 121)
+      b9a5ce157cd04cbe08d0c32f031146464eb93a25805e01608700f393bfa44f57
+
+T5:   Pre-check W51 (hard STOP if it fails):
       GET /store/addons/fc83ef65_predbat
       (or GET /addons/fc83ef65_predbat/info)
-      must show version_latest == "1.7.1-kamien5.6".
-      If not, STOP — do not send W41.
+      must show version_latest == "1.7.1-kamien5.6"
+      AND GHCR image published from the SHA that passed B3 tree-check.
+      If not, STOP — do not send W51.
 
-T5:   W41 addon update (backup:false; Supervisor pulls GHCR; timeout 1800)
-      c93f100b55152cf300a2dc4473fecea2a2cad32e38da6c37d3f7be84f79b7074
+T6:   W51 addon update (backup:false; Supervisor pulls GHCR; timeout 1801)
+      7428df00579bc5f5e2236fd67c8276100dbcb30c8a85f96fe2e4b8b8e7f28eee
 
-T6:   Post-update via Supervisor API and HA entities only
+T7:   Post-update via Supervisor API and HA entities only
       (no HAOS debug SSH, no docker inspect on the appliance):
       GET /addons/fc83ef65_predbat/info
       GET /addons/fc83ef65_predbat/logs  (must show v9.10.8)
       HA: Core v9.10.8, switch.predbat_auto_update=off, min_soc_on_grid=11%
 
-T7:   2–4h observation
+T8:   Verify Mac helper ledger:
+      W50 (b9a5ce15...) and W51 (7428df00...) appear in falownik_once_used.log
+      Helper returns to baseline (no pending grants).
+
+T9:   2–4h observation
 ```
 
 Rollback: restore the **same** full unencrypted backup taken at T2.
