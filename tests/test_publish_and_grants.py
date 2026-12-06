@@ -52,6 +52,14 @@ W51_MSG = {
     "timeout": 1801,
     "type": "supervisor/api",
 }
+P6_BKP_MSG = {
+    "data": {"compressed": True, "name": "pre-predbat-9108-2026-12-06"},
+    "endpoint": "/backups/new/full",
+    "method": "post",
+    "timeout": 1800,
+    "type": "supervisor/api",
+}
+P6_BKP_SHA = "78ccfd8ecfd4153ab7779fc1ca19def9b2bccbbc155869140e80b58c6877c3b1"
 W50_SHA = "b9a5ce157cd04cbe08d0c32f031146464eb93a25805e01608700f393bfa44f57"
 W51_SHA = "7428df00579bc5f5e2236fd67c8276100dbcb30c8a85f96fe2e4b8b8e7f28eee"
 
@@ -91,6 +99,10 @@ class CanonicalGrantTestCase(unittest.TestCase):
         self.assertEqual(canon_sha256(W41_PB5_MSG), CONSUMED_GRANTS["W41_PB5"])
         self.assertNotEqual(CONSUMED_GRANTS["W41_PB5"], INVALID_W41_SHA)
 
+    def test_p6_bkp_hash(self) -> None:
+        """PR #6 P6-BKP backup grant (full, compressed, timeout 1800)."""
+        self.assertEqual(canon_sha256(P6_BKP_MSG), P6_BKP_SHA)
+
     def test_w50_hash(self) -> None:
         """PR #6 W50 grant (timeout 121)."""
         self.assertEqual(canon_sha256(W50_MSG), W50_SHA)
@@ -102,12 +114,13 @@ class CanonicalGrantTestCase(unittest.TestCase):
 
     def test_grant_hashes_are_unique(self) -> None:
         """All grant hashes must be unique (dict literal with duplicate key silently overwrites)."""
-        all_hashes = list(CONSUMED_GRANTS.values()) + [W50_SHA, W51_SHA, INVALID_W41_SHA]
+        all_hashes = list(CONSUMED_GRANTS.values()) + [P6_BKP_SHA, W50_SHA, W51_SHA, INVALID_W41_SHA]
         self.assertEqual(len(all_hashes), len(set(all_hashes)), "Duplicate grant hash detected")
 
     def test_active_grants_not_in_consumed_list(self) -> None:
         """Active PR #6 grants (W50/W51) must not be in consumed list."""
         consumed_values = set(CONSUMED_GRANTS.values())
+        self.assertNotIn(P6_BKP_SHA, consumed_values, "P6-BKP found in consumed grants")
         self.assertNotIn(W50_SHA, consumed_values, "W50 found in consumed grants")
         self.assertNotIn(W51_SHA, consumed_values, "W51 found in consumed grants")
 
@@ -119,7 +132,8 @@ class CanonicalGrantTestCase(unittest.TestCase):
         """DEPLOY-UPGRADE.md must carry W50/W51 hashes and version_latest check."""
         with open(DEPLOY_MD, "r", encoding="utf-8") as handle:
             text = handle.read()
-        # W50/W51 full hashes
+        # P6-BKP/W50/W51 full hashes
+        self.assertIn(P6_BKP_SHA, text, "P6-BKP full hash not found")
         self.assertIn(W50_SHA, text, "W50 full hash not found")
         self.assertIn(W51_SHA, text, "W51 full hash not found")
         self.assertIn("W50", text)

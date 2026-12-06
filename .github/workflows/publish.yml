@@ -48,11 +48,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
           
       - name: Assert ref == main
+        env:
+          REF: ${{ github.ref }}
         run: |
-          if [ "${{ github.ref }}" != "refs/heads/main" ] && ! [[ "${{ github.ref }}" =~ ^refs/tags/kamien5-v ]]; then
-            echo "Error: publish workflow must run on main branch or kamien5-v* tag, got ${{ github.ref }}"
+          if [ "$REF" != "refs/heads/main" ] && ! [[ "$REF" =~ ^refs/tags/kamien5-v ]]; then
+            echo "Error: publish workflow must run on main branch or kamien5-v* tag, got ${REF}"
             exit 1
           fi
 

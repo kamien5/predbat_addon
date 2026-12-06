@@ -77,7 +77,7 @@ Home Assistant Supervisor **cannot** prove a git SHA before a local `build: true
 3. Merge PR #6 to **`main` first**. Supervisor reads `config.yaml` from the default branch.
 4. `.github/workflows/publish.yml` on `main` pushes **immutable** version tags. `workflow_dispatch` requires `expected_sha` (40-char hex) and asserts `github.sha == expected_sha`. Tag `kamien5-v*` is the other trigger. GHCR login happens **before** the tag probe. The probe is **fail-closed**: only a clean missing-manifest response allows publish; auth/network/401/403/5xx/rate-limit abort.
 5. Each image is labelled `org.opencontainers.image.revision=<merge commit SHA on main>`.
-6. Before W41, verify those labels and digests **from the operator box against GHCR**. Do **not** commit a digest fill-in to `IMAGE-DIGESTS.md` before deploy (that would move HEAD after review). Optional post-deploy documentation only.
+6. Before W51, verify those labels and digests **from the operator box against GHCR**. Do **not** commit a digest fill-in to `IMAGE-DIGESTS.md` before deploy (that would move HEAD after review). Optional post-deploy documentation only.
 
 The GHCR package must be **public** (Supervisor has no registry login).
 
@@ -143,7 +143,7 @@ Both reviewers sign the **same** git SHA of this PR head (finalny SHA po wszystk
 ### QA
 
 - [ ] GitHub Actions on **this** SHA: Unit tests, Docker build (amd64), Docker build (aarch64) all **success**
-- [ ] Local: `python3 -m unittest discover -s tests -v` — wszystkie testy zielone (≥62 z PR #5 + nowe dla v9.10.8)
+- [ ] Local: `python3 -m unittest discover -s tests -v` — wszystkie testy zielone (pełny zestaw jak w CI)
 - [ ] Addon version string `1.7.1-kamien5.6`
 - [ ] After a future install (not now): Core reports v9.10.8; `switch.predbat_auto_update=off`; `min_soc_on_grid=11%`; `battery_rate_grid_auto: False` (logi + sensory); FC/PV: **inside** `Charging*` Force Charge stays on despite high PV; **outside** `Charging*` high PV blocks Force Charge (inverter → `Self Use`) — external HA
 - [ ] Backup taken immediately before any mutation is full + unencrypted
@@ -153,7 +153,7 @@ Both reviewers sign the **same** git SHA of this PR head (finalny SHA po wszystk
 
 ## Upgrade procedure (after both TAK — humans only)
 
-Supervisor reads `config.yaml` from default branch **`main`**. Do not publish GHCR or send W40/W41 from the PR branch.
+Supervisor reads `config.yaml` from default branch **`main`**. Do not publish GHCR or send P6-BKP/W50/W51 from the PR branch.
 
 ```
 T−2:  Piotr or Marcin merge PR #6 into main
@@ -184,12 +184,17 @@ T1:   From the operator box, inspect GHCR (not HAOS docker inspect):
       and org.opencontainers.image.version == 1.7.1-kamien5.6.
       Record digests locally. Do not commit IMAGE-DIGESTS.md before deploy.
 
-T2:   P6-BKP backup grant (name: pre-predbat-9108-2026-12-06; compressed; timeout 1800)
+T2:   BEFORE P6-BKP — pre-deploy ledger check on the Mac (read-only grep):
+        L=~/.devops-bot/falownik_once_used.log
+        grep -E '78ccfd8e|b9a5ce15|7428df00' "$L"   # must print nothing (PR #6 grants still fresh)
+        grep -E '32e0b905' "$L"                      # must match (W40-PB5 consumed)
+        grep -E 'c93f100b' "$L"                      # must match (W41-PB5 consumed)
+        falownik_once_used.log must contain 32e0b905 AND c93f100b
+        AND must NOT contain 78ccfd8e OR b9a5ce15 OR 7428df00.
+        If any check fails, STOP — do not send P6-BKP.
+      
+      P6-BKP backup grant (name: pre-predbat-9108-2026-12-06; compressed; timeout 1800)
       78ccfd8ecfd4153ab7779fc1ca19def9b2bccbbc155869140e80b58c6877c3b1
-      Pre-deploy ledger check on Mac (read-only grep):
-        falownik_once_used.log must contain 32e0b905 AND c93f100b (PR #5 consumed)
-        AND must NOT contain 78ccfd8e OR b9a5ce15 OR 7428df00 (PR #6 fresh).
-        If check fails, STOP — do not proceed.
       
       After P6-BKP sent:
         GET /backups, check name=pre-predbat-9108-2026-12-06, protected=false, type=full.
@@ -222,7 +227,7 @@ T7:   Verify Mac helper ledger:
 T8:   2–4h observation
 ```
 
-Rollback: restore the **same** full unencrypted backup taken at T3 (P6-BKP).
+Rollback: restore the **same** full unencrypted backup taken at T2 (P6-BKP).
 
 ---
 
@@ -243,4 +248,4 @@ Rollback: restore the **same** full unencrypted backup taken at T3 (P6-BKP).
 - GHCR decision: Piotr 2026-11-13 17:00 CET, `t429s1509`
 
 **Document status**: ACTIVE — single source of truth for this upgrade.  
-**Updated**: 2026-11-13
+**Updated**: 2026-12-06

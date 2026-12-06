@@ -83,7 +83,9 @@ ALLOWED_CHARTS = {
 # Regex patterns for /entity validation (issue #6353).
 # Use \Z instead of $ to reject trailing newlines (%0a).
 ENTITY_ID_PATTERN = re.compile(r"\A[a-z0-9_]+\.[a-z0-9_]+\Z")
-ENTITY_ATTRIBUTE_PATTERN = re.compile(r"\A[A-Za-z0-9_]{1,64}\Z")
+ENTITY_ATTRIBUTE_PATTERN = re.compile(r"\A[A-Za-z0-9_,]{0,128}\Z")
+# One element of a comma-separated entity_attribute value (empty element = state).
+ENTITY_ATTRIBUTE_ELEMENT_PATTERN = re.compile(r"\A[A-Za-z0-9_]{0,128}\Z")
 
 
 def _normalize_path(path: str) -> str:
@@ -127,30 +129,47 @@ def validate_charts_query(query_string: str) -> bool:
 def validate_entity_query(query_string: str) -> bool:
     r"""
     Validate /entity query string (issue #6353).
-    entity_id must match \A[a-z0-9_]+\.[a-z0-9_]+\Z
-    entity_attribute (optional) must match \A[A-Za-z0-9_]{1,64}\Z if present.
+    An empty query is allowed (the page renders its entity picker).
+    Every entity_id (the UI sends one per selected entity) must match
+    \A[a-z0-9_]+\.[a-z0-9_]+\Z.
+    Every entity_attribute (comma-separated attribute list, may be empty) must
+    match \A[A-Za-z0-9_,]{0,128}\Z.
+    Other parameters (days, entity_search, ...) are not interpreted here.
     """
     if not query_string:
-        return False
+        return True
     from urllib.parse import parse_qs
     params = parse_qs(query_string, keep_blank_values=True)
-    
-    entity_id_values = params.get("entity_id", [])
-    if len(entity_id_values) != 1:
-        return False
-    if not ENTITY_ID_PATTERN.match(entity_id_values[0]):
-        return False
-    
-    entity_attr_values = params.get("entity_attribute", [])
-    if len(entity_attr_values) > 1:
-        return False
-    if entity_attr_values:
-        attr = entity_attr_values[0]
-        # Empty string or outside pattern
-        if not attr or not ENTITY_ATTRIBUTE_PATTERN.match(attr):
+
+    for entity_id in params.get("entity_id", []):
+        if not ENTITY_ID_PATTERN.match(entity_id):
             return False
-    
+
+    for attr in params.get("entity_attribute", []):
+        if not ENTITY_ATTRIBUTE_PATTERN.match(attr):
+            return False
+        # Each comma-separated element must match on its own (\Z, no trailing newline).
+        for element in attr.split(","):
+            if not ENTITY_ATTRIBUTE_ELEMENT_PATTERN.match(element):
+                return False
+
     return True
+
+
+def validate_entity_post_fields(entity_ids) -> bool:
+    r"""
+    Validate the entity_id form field(s) of POST /entity (issue #6353).
+    The Predbat UI submits exactly one entity_id (switch toggle via fetch
+    FormData, number/select via a regular form), plus value and days.
+    Exactly one entity_id must be present and match ENTITY_ID_PATTERN
+    (\A...\Z, so a trailing newline is rejected).
+    """
+    values = list(entity_ids)
+    if len(values) != 1:
+        return False
+    value = values[0]
+    return isinstance(value, str) and ENTITY_ID_PATTERN.match(value) is not None
+
 
 # Vendor modules that open an additional aiohttp listener.
 EXTRA_LISTENER_MODULES = ("web_mcp",)
@@ -320,6 +339,18 @@ def restrict_web_to_ingress() -> None:
         if remote:
             allowed.add(remote)
 
+    async def _entity_post_is_valid(request) -> bool:
+        """Validate entity_id in the POST /entity body (form or multipart)."""
+        try:
+            # aiohttp caches the parsed body, so the handler can read it again.
+            postdata = await request.post()
+        except aiohttp_web.HTTPException as exc:
+            _apply_security_headers(exc)
+            raise
+        except Exception:
+            return False
+        return validate_entity_post_fields(postdata.getall("entity_id", []))
+
     @aiohttp_web.middleware
     async def ingress_only(request, handler):
         if is_blocked_request(getattr(request, "method", "GET"), request.path):
@@ -341,12 +372,22 @@ def restrict_web_to_ingress() -> None:
                     aiohttp_web.Response(text="Bad Request", status=400)
                 )
         elif norm_path == "/entity":
-            if not validate_entity_query(request.query_string):
+            if (getattr(request, "method", "GET") or "GET").upper() == "POST":
+                # POST: the UI sends entity_id/value/days in the body, not the query.
+                if not await _entity_post_is_valid(request):
+                    return _apply_security_headers(
+                        aiohttp_web.Response(text="Bad Request", status=400)
+                    )
+            elif not validate_entity_query(request.query_string):
                 return _apply_security_headers(
                     aiohttp_web.Response(text="Bad Request", status=400)
                 )
         
-        response = await handler(request)
+        try:
+            response = await handler(request)
+        except aiohttp_web.HTTPException as exc:
+            _apply_security_headers(exc)
+            raise
         return _apply_security_headers(response)
 
     shim = types.ModuleType("aiohttp.web")
