@@ -100,11 +100,13 @@ Before **any** mutation on live HA:
 
 Ledger is fail-closed. These hashes are **consumed or invalid** and must not be sent:
 
-| Label | Status | canon_sha256 | Why invalid |
-|-------|--------|--------------|-------------|
+| Label | Status | canon_sha256 | Why consumed/invalid |
+|-------|--------|--------------|----------------------|
 | **W32** | consumed | `cfd9c6444d014ef59d8fe04ef6d5f2ff6465d8aa00ede59cf09c46337bc2b154` | `/store/reload` without `timeout` |
 | **W33** | consumed | `a411a7ed3d39ae9782b4231d6ea555af1dc0d2b83f51ad35084884a7969d0a01` | addon update without `data` |
 | old **W41** | invalid / do not issue | `20d0c320501867a3c844be5e3cbd567fa1b9f743e84840e50d4b103726978412` | payload `{"data":{"version":"1.7.1-kamien5.5"},...}` — Supervisor `SCHEMA_UPDATE` accepts only `backup` and `background`; HTTP 400 would burn a one-shot grant |
+| **W40-PB5** | consumed (PR #5) | `32e0b905acda79ce0561a3c30334eacf3466aa02b605ab0cd93f4e509b256df4` | one-time grant, used in PR #5 deploy |
+| **W41-PB5** | consumed (PR #5) | `c93f100b55152cf300a2dc4473fecea2a2cad32e38da6c37d3f7be84f79b7074` | one-time grant, used in PR #5 deploy |
 
 Canonicalisation: `sha256(json.dumps(msg, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8"))`.
 
